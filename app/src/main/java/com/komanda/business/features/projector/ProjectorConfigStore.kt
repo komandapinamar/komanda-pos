@@ -94,7 +94,8 @@ data class ProjectorCalibrationConfig(
     val showFloorGridInCalibration: Boolean = true,
     val batchFlashUntilMillis: Long = 0L,
     val batchFlashHeadline: String = "Recién salido del horno:\nMedialunas J&Q + Cookies",
-    val visual: ProjectorVisual = ProjectorVisual.REFILL_VIDEO
+    val visual: ProjectorVisual = ProjectorVisual.REFILL_VIDEO,
+    val tvDisplayUniqueId: String? = null
 ) {
     val corners: List<NormalizedPoint>
         get() = listOf(topLeft, topRight, bottomRight, bottomLeft)
@@ -195,6 +196,10 @@ class ProjectorConfigStore(context: Context) {
         update { it.copy(autoProjectOnExternalDisplay = enabled) }
     }
 
+    fun selectTvDisplay(uniqueId: String?) {
+        update { it.copy(tvDisplayUniqueId = uniqueId) }
+    }
+
     fun setShowFloorGrid(enabled: Boolean) {
         update { it.copy(showFloorGridInCalibration = enabled) }
     }
@@ -249,7 +254,8 @@ class ProjectorConfigStore(context: Context) {
             shiftMode = shift,
             autoProjectOnExternalDisplay = prefs.getBoolean("auto_project", true),
             showFloorGridInCalibration = prefs.getBoolean("show_floor_grid", true),
-            visual = ProjectorVisual.fromName(prefs.getString("visual", ProjectorVisual.REFILL_VIDEO.name))
+            visual = ProjectorVisual.fromName(prefs.getString("visual", ProjectorVisual.REFILL_VIDEO.name)),
+            tvDisplayUniqueId = prefs.getString("tv_display_unique_id", null)
         )
     }
 
@@ -268,6 +274,7 @@ class ProjectorConfigStore(context: Context) {
             .putBoolean("auto_project", cfg.autoProjectOnExternalDisplay)
             .putBoolean("show_floor_grid", cfg.showFloorGridInCalibration)
             .putString("visual", cfg.visual.name)
+            .putString("tv_display_unique_id", cfg.tvDisplayUniqueId)
             .apply()
     }
 

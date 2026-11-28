@@ -50,7 +50,9 @@ import com.komanda.business.features.pos.PosManager
 import com.komanda.business.features.pos.ui.PosScreen
 import com.komanda.business.features.projector.ProjectorConfigStore
 import com.komanda.business.features.projector.ProjectorDisplayController
-import com.komanda.business.features.projector.ui.ProjectorSettingsScreen
+import com.komanda.business.features.tv.TvMenuManager
+import com.komanda.business.features.tv.TvMenuSettingsScreen
+import androidx.lifecycle.repeatOnLifecycle
 import com.komanda.business.features.settings.ui.PrinterSettingsScreen
 import com.komanda.business.hardware.printing.PrinterRouter
 import com.komanda.business.hardware.printing.drivers.UsbEscPosDriver
@@ -275,10 +277,6 @@ class MainActivity : ComponentActivity() {
                         }
 
                         DisposableEffect(orderMgr, session.tenantName) {
-                            projectorDisplayController.bindOrderManager(
-                                orderManager = orderMgr,
-                                tenantName = session.tenantName.ifBlank { null }
-                            )
                             val observer = LifecycleEventObserver { _, event ->
                                 when (event) {
                                     Lifecycle.Event.ON_START -> {
@@ -294,11 +292,24 @@ class MainActivity : ComponentActivity() {
                             onDispose {
                                 lifecycle.removeObserver(observer)
                                 orderMgr.stopListening()
-                                projectorDisplayController.bindOrderManager(null, null)
                             }
                         }
 
                         val isProjectorPresenting by projectorDisplayController.isPresentingExternal.collectAsStateWithLifecycle()
+
+                        val tvMenu = remember(session.tenantId, session.token, currentBaseUrl) {
+                            TvMenuManager(api, session.tenantId, session.tenantName, currentBaseUrl)
+                        }
+                        DisposableEffect(tvMenu) {
+                            projectorDisplayController.bindMenu(tvMenu)
+                            val refreshJob = lifecycleScope.launch {
+                                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { tvMenu.run() }
+                            }
+                            onDispose {
+                                refreshJob.cancel()
+                                projectorDisplayController.bindMenu(null)
+                            }
+                        }
 
                         val attemptStore = remember { CheckoutAttemptStore(this@MainActivity) }
 
@@ -356,11 +367,10 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             Screen.PROJECTOR_SETTINGS -> {
-                                ProjectorSettingsScreen(
-                                    orderManager = orderMgr,
+                                TvMenuSettingsScreen(
+                                    manager = tvMenu,
                                     configStore = projectorConfigStore,
                                     displayController = projectorDisplayController,
-                                    tenantName = session.tenantName.ifBlank { null },
                                     onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
                                 )
                             }
