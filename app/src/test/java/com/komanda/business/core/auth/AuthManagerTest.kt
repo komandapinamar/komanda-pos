@@ -150,6 +150,22 @@ class AuthManagerTest {
     private val fixedTime = 1788500000000L // arbitrary fixed timestamp
 
     @Test
+    fun `only a rejection of the current session opens login and clears storage once`() = runTest {
+        val storage = FakeSessionStorage()
+        val manager = AuthManager(FakeKomandaApi(), storage) { fixedTime }
+        val tenant = MobileTenantDto(id = "ten_1", name = "Local", slug = "local", status = "active", role = "owner")
+        manager.selectTenant("current", "2099-01-01T00:00:00Z", tenant.id, listOf(tenant))
+        manager.onInvalidSession("previous")
+        assertEquals("current", manager.currentToken)
+        manager.onInvalidSession("current")
+        manager.onInvalidSession("current")
+        assertTrue(manager.authState.value is AuthState.Error)
+        assertNull(manager.currentToken)
+        assertNull(storage.storedSession)
+        assertEquals(1, storage.clearCount)
+    }
+
+    @Test
     fun `happy path login with single active tenant automatically selects tenant and primary location`() = runTest {
         val fakeApi = FakeKomandaApi().apply {
             loginResult = Response.success(

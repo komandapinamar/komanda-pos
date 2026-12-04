@@ -207,6 +207,12 @@ class AuthManager(
         return true
     }
 
+    suspend fun onInvalidSession(rejectedToken: String) {
+        if (currentToken != rejectedToken) return
+        sessionStorage.clearSession()
+        _authState.value = AuthState.Error("Tu sesión venció o ya no es válida. Volvé a iniciar sesión.")
+    }
+
     suspend fun logout() {
         val token = currentToken
         sessionStorage.clearSession()

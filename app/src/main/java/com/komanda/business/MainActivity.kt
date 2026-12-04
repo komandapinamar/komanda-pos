@@ -97,6 +97,16 @@ class MainActivity : ComponentActivity() {
 
     private var currentBaseUrl by mutableStateOf(BuildConfig.DEFAULT_BASE_URL)
 
+    private fun createSessionApi(baseUrl: String) = NetworkClient.create(
+        baseUrl = baseUrl,
+        tokenProvider = { authManager.currentToken },
+        onInvalidSession = { token ->
+            lifecycleScope.launch {
+                if (currentBaseUrl == baseUrl) authManager.onInvalidSession(token)
+            }
+        }
+    )
+
     private fun updateServerUrl(newUrl: String) {
         val trimmed = newUrl.trim().trimEnd('/')
         if (trimmed.isBlank() || trimmed == currentBaseUrl) return
@@ -106,10 +116,7 @@ class MainActivity : ComponentActivity() {
             .putString("server_base_url", trimmed)
             .apply()
 
-        api = NetworkClient.create(
-            baseUrl = trimmed,
-            tokenProvider = { authManager.currentToken }
-        )
+        api = createSessionApi(trimmed)
         val sessionStorage = SecureSessionStorage(this)
         authManager = AuthManager(
             api = api,
@@ -159,10 +166,7 @@ class MainActivity : ComponentActivity() {
         projectorDisplayController.start()
 
         // 3. Network API configured with dynamic bearer token provider
-        api = NetworkClient.create(
-            baseUrl = currentBaseUrl,
-            tokenProvider = { authManager.currentToken }
-        )
+        api = createSessionApi(currentBaseUrl)
 
         // 4. Secure Auth Manager (AES256-GCM Keystore-backed)
         val sessionStorage = SecureSessionStorage(this)
