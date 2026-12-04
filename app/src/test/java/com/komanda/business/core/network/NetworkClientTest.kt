@@ -16,6 +16,28 @@ import org.junit.Test
 class NetworkClientTest {
 
     @Test
+    fun `only a 401 with INVALID_SESSION requests login and preserves the response body`() {
+        for ((status, body, expected) in listOf(
+            Triple(401, """{"code":"INVALID_SESSION"}""", true),
+            Triple(401, """{"code":"INVALID_CREDENTIALS"}""", false),
+            Triple(401, "invalid JSON", false),
+            Triple(500, """{"code":"INVALID_SESSION"}""", false)
+        )) {
+            val response = Response.Builder()
+                .request(Request.Builder().url("https://api.komanda.test").build())
+                .protocol(Protocol.HTTP_1_1)
+                .code(status)
+                .message("Error")
+                .body(body.toResponseBody("application/problem+json".toMediaType()))
+                .build()
+            response.use {
+                assertEquals(expected, NetworkClient.isInvalidSession(it))
+                assertEquals(body, it.body?.string())
+            }
+        }
+    }
+
+    @Test
     fun `auth interceptor injects bearer token from dynamic provider`() {
         var capturedToken: String? = "dynamic-session-token"
         val interceptor = NetworkClient.createAuthInterceptor { capturedToken }
