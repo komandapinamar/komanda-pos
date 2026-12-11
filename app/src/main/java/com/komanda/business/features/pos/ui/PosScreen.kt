@@ -97,6 +97,15 @@ fun PosScreen(
         }
     }
 
+    val customerSummary = remember(items, quantities) {
+        val lines = items.mapNotNull { item ->
+            val quantity = quantities[item.id] ?: 0
+            if (quantity > 0) "$quantity × ${item.name}" else null
+        }
+        lines.joinToString("\n").ifEmpty { "Esperando productos" }
+    }
+    CustomerCartDisplay(customerSummary)
+
     Scaffold(
         containerColor = Zinc950,
         bottomBar = {
