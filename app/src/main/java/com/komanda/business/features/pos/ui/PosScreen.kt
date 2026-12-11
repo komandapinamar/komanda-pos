@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -104,15 +106,20 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                     if (selected.isEmpty()) item { Text("El carrito está vacío.", color = Zinc300) }
                     items(selected, key = { it.id }) { item ->
+                        val quantity = quantities[item.id] ?: 0
                         Surface(color = Zinc900, shape = RoundedCornerShape(14.dp)) {
                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("×${quantities[item.id]}", color = KomandaTokens.AccentTertiary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(item.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                                     Text(amount(line(item)), color = Zinc300)
                                 }
-                                TextButton(enabled = !submitting, onClick = { posManager.removeUnit(item.id) }) {
-                                    Text("Quitar uno", color = Zinc300)
+                                IconButton(enabled = !submitting, onClick = { posManager.removeUnit(item.id) }) {
+                                    Icon(Icons.Default.Remove, contentDescription = "Quitar una unidad de ${item.name}")
+                                }
+                                Text(quantity.toString(), color = KomandaTokens.AccentTertiary,
+                                    fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                IconButton(enabled = !submitting && quantity < 50, onClick = { posManager.addUnit(item.id) }) {
+                                    Icon(Icons.Default.Add, contentDescription = "Sumar una unidad de ${item.name}")
                                 }
                             }
                         }
