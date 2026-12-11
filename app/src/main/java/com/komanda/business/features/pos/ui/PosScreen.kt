@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -91,12 +93,39 @@ fun PosScreen(
     }
 
     val totalUnits = remember(quantities) { quantities.values.sum() }
-    val cartSubtotal = remember(items, quantities) {
-        quantities.entries.sumOf { (id, qty) ->
-            val item = items.find { it.id == id }
-            val price = item?.price?.toDoubleOrNull() ?: 0.0
-            price * qty
-        }
+    val cart = remember(items, quantities) { items.filter { (quantities[it.id] ?: 0) > 0 } }
+    fun lineTotal(item: CatalogItemDto) =
+        (item.price.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO) * (quantities[item.id] ?: 0).toBigDecimal()
+    val subtotal = cart.sumOf { lineTotal(it) }.toPlainString()
+    var showCart by remember { mutableStateOf(false) }
+
+    if (showCart) {
+        AlertDialog(
+            onDismissRequest = { showCart = false },
+            title = { Text("Carrito · $totalUnits") },
+            text = {
+                Column {
+                    if (cart.isEmpty()) Text("El carrito está vacío.")
+                    LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                        items(cart, key = { it.id }) { item ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${quantities[item.id]} × ${item.name}", fontWeight = FontWeight.SemiBold)
+                                    Text("$${lineTotal(item).toPlainString()}")
+                                }
+                                TextButton(onClick = {
+                                    posManager.removeUnit(item.id)
+                                }) { Text("Quitar uno") }
+                            }
+                        }
+                    }
+                    Text("Subtotal: $$subtotal", modifier = Modifier.padding(top = 12.dp),
+                        fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showCart = false }) { Text("Seguir agregando") } }
+        )
     }
 
     Scaffold(
@@ -114,25 +143,8 @@ fun PosScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            text = if (totalUnits > 0) {
-                                "$totalUnits producto${if (totalUnits != 1) "s" else ""}"
-                            } else {
-                                "Ningún producto seleccionado"
-                            },
-                            color = KomandaTokens.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        if (totalUnits > 0 && cartSubtotal > 0) {
-                            Text(
-                                text = "Total: $${cartSubtotal.toLong()}",
-                                color = KomandaTokens.AccentTertiary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    OutlinedButton(onClick = { showCart = true }) {
+                        Text("Carrito ($totalUnits) · $$subtotal", color = KomandaTokens.TextPrimary)
                     }
 
                     Button(
@@ -295,7 +307,7 @@ fun PosScreen(
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
 
-                                    ProductGrid(categoryItems, quantities, posManager::handleQuantityChange)
+                                    ProductGrid(categoryItems, quantities, posManager::addUnit)
                                 }
                             }
 
@@ -312,7 +324,7 @@ fun PosScreen(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
 
-                                ProductGrid(uncategorized, quantities, posManager::handleQuantityChange)
+                                ProductGrid(uncategorized, quantities, posManager::addUnit)
                             }
                         }
                     }
@@ -420,7 +432,7 @@ fun PosScreen(
 }
 
 @Composable
-private fun ProductGrid(items: List<CatalogItemDto>, quantities: Map<String, Int>, change: (String, Int) -> Unit) {
+private fun ProductGrid(items: List<CatalogItemDto>, quantities: Map<String, Int>, add: (String) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = ((maxWidth + 8.dp) / 180.dp).toInt().coerceAtLeast(1)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -429,7 +441,7 @@ private fun ProductGrid(items: List<CatalogItemDto>, quantities: Map<String, Int
                     row.forEach { item ->
                         val count = quantities[item.id] ?: 0
                         Card(
-                            onClick = { if (count < 50) change(item.id, count + 1) },
+                            onClick = { add(item.id) },
                             modifier = Modifier.weight(1f).aspectRatio(1f),
                             colors = CardDefaults.cardColors(containerColor = KomandaTokens.SurfaceDeep),
                             border = BorderStroke(1.dp, if (count > 0) KomandaTokens.AccentTertiary else Zinc700)
@@ -439,15 +451,9 @@ private fun ProductGrid(items: List<CatalogItemDto>, quantities: Map<String, Int
                                     fontSize = 22.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 Text("$${item.price}", color = Zinc300, fontSize = 18.sp)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { change(item.id, count - 1) }, enabled = count > 0) {
-                                        Text("−", fontSize = 24.sp, color = if (count > 0) Color.White else Zinc600)
-                                    }
-                                    Text("$count", fontSize = 20.sp, color = Color.White)
-                                    IconButton(onClick = { change(item.id, count + 1) }, enabled = count < 50) {
-                                        Text("+", fontSize = 24.sp, color = if (count < 50) Color.White else Zinc600)
-                                    }
+                                if (count > 0) {
+                                    Text("$count en carrito", color = KomandaTokens.TextPrimary,
+                                        fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                                 }
                             }
                         }
