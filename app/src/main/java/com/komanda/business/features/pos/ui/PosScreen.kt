@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -293,17 +295,7 @@ fun PosScreen(
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
 
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        categoryItems.forEach { item ->
-                                            DirectOrderCatalogItemRow(
-                                                item = item,
-                                                quantity = quantities[item.id] ?: 0,
-                                                onQuantityChange = { nextQty ->
-                                                    posManager.handleQuantityChange(item.id, nextQty)
-                                                }
-                                            )
-                                        }
-                                    }
+                                    ProductGrid(categoryItems, quantities, posManager::handleQuantityChange)
                                 }
                             }
 
@@ -320,17 +312,7 @@ fun PosScreen(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
 
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    uncategorized.forEach { item ->
-                                        DirectOrderCatalogItemRow(
-                                            item = item,
-                                            quantity = quantities[item.id] ?: 0,
-                                            onQuantityChange = { nextQty ->
-                                                posManager.handleQuantityChange(item.id, nextQty)
-                                            }
-                                        )
-                                    }
-                                }
+                                ProductGrid(uncategorized, quantities, posManager::handleQuantityChange)
                             }
                         }
                     }
@@ -438,74 +420,39 @@ fun PosScreen(
 }
 
 @Composable
-fun DirectOrderCatalogItemRow(
-    item: CatalogItemDto,
-    quantity: Int,
-    onQuantityChange: (Int) -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onQuantityChange(quantity + 1) },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = KomandaTokens.SurfaceDeep),
-        border = BorderStroke(1.dp, if (quantity > 0) KomandaTokens.AccentTertiary.copy(alpha = 0.35f) else Zinc700)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = KomandaTokens.TextPrimary
-                )
-                Text(
-                    text = "$${item.price}",
-                    fontSize = 12.sp,
-                    color = Zinc400
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { onQuantityChange(quantity - 1) },
-                    enabled = quantity > 0,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, KomandaTokens.Border),
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Text("-", fontSize = 16.sp, color = if (quantity > 0) Color.White else Zinc600)
-                }
-
-                Text(
-                    text = "$quantity",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
-                    color = Color.White,
-                    modifier = Modifier.width(24.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-
-                OutlinedButton(
-                    onClick = { onQuantityChange(quantity + 1) },
-                    enabled = quantity < 50,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, KomandaTokens.Border),
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Text("+", fontSize = 16.sp, color = if (quantity < 50) Color.White else Zinc600)
+private fun ProductGrid(items: List<CatalogItemDto>, quantities: Map<String, Int>, change: (String, Int) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = ((maxWidth + 8.dp) / 180.dp).toInt().coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { item ->
+                        val count = quantities[item.id] ?: 0
+                        Card(
+                            onClick = { if (count < 50) change(item.id, count + 1) },
+                            modifier = Modifier.weight(1f).aspectRatio(1f),
+                            colors = CardDefaults.cardColors(containerColor = KomandaTokens.SurfaceDeep),
+                            border = BorderStroke(1.dp, if (count > 0) KomandaTokens.AccentTertiary else Zinc700)
+                        ) {
+                            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                                Text(item.name, Modifier.weight(1f), color = KomandaTokens.TextPrimary,
+                                    fontSize = 22.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text("$${item.price}", color = Zinc300, fontSize = 18.sp)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { change(item.id, count - 1) }, enabled = count > 0) {
+                                        Text("−", fontSize = 24.sp, color = if (count > 0) Color.White else Zinc600)
+                                    }
+                                    Text("$count", fontSize = 20.sp, color = Color.White)
+                                    IconButton(onClick = { change(item.id, count + 1) }, enabled = count < 50) {
+                                        Text("+", fontSize = 24.sp, color = if (count < 50) Color.White else Zinc600)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
