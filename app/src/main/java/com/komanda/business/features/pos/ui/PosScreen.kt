@@ -154,7 +154,7 @@ private fun ProductTile(name: String, price: String, count: Int, add: () -> Unit
         modifier = Modifier.aspectRatio(1f).semantics { stateDescription = "$count en el carrito" },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Zinc900, disabledContainerColor = Zinc900),
-        border = BorderStroke(if (count > 0) 2.dp else 1.dp, if (count > 0) brandGold else Zinc700)) {
+        border = if (count > 0) BorderStroke(2.dp, KomandaTokens.PrismRingBrush) else BorderStroke(1.dp, Zinc700)) {
         Column(Modifier.fillMaxSize().padding(14.dp)) {
             Text(name, Modifier.weight(1f), color = Color.White, fontSize = 23.sp, lineHeight = 26.sp,
                 fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
