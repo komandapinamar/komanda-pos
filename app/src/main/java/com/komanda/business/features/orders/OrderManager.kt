@@ -212,7 +212,7 @@ class OrderManager(
                     }
                     _lastUpdatedAt.value = currentIsoDate()
 
-                    if (targetStatus == OrderStatuses.DELIVERED && updated.fulfillment.status == OrderStatuses.DELIVERED) {
+                    if (targetStatus == OrderStatuses.DELIVERED && updated.status == OrderStatuses.DELIVERED) {
                         announcer?.announceOrderDelivered()
                     }
                 } else {

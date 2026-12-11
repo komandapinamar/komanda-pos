@@ -422,6 +422,956 @@ fun OrdersDashboardScreen(
                                                 }
                                             }
                                         },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        orderToPrint?.let { order ->
+            PrintTargetDialog(
+                order = order,
+                printers = configuredPrinters,
+                onDismiss = { orderToPrint = null },
+                onSelectPrinter = { targetId ->
+                    scope.launch {
+                        orderManager.printOrderTicket(order, targetPrinterId = targetId)
+                    }
+                    orderToPrint = null
+                }
+            )
+        }
+
+        orderToCollectCash?.let { order ->
+            CollectCashDialog(
+                order = order,
+                orderManager = orderManager,
+                onDismiss = { orderToCollectCash = null }
+            )
+        }
+
+        orderToRefundCash?.let { order ->
+            RefundCashDialog(
+                order = order,
+                orderManager = orderManager,
+                onDismiss = { orderToRefundCash = null }
+            )
+        }
+
+        orderToVoidUnpaid?.let { order ->
+            VoidUnpaidOrderDialog(
+                order = order,
+                onDismiss = { orderToVoidUnpaid = null },
+                onConfirm = {
+                    scope.launch {
+                        orderManager.voidUnpaidOrder(order, "unpaid_cash_voided_by_pos")
+                        orderToVoidUnpaid = null
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun KitchenModeSplitSection(
+    productTotals: List<KitchenProductAggregate>,
+    totalUnits: Int,
+    kitchenOrders: List<AdminDashboardOrder>,
+    transitioningOrderId: String?,
+    onTransitionOrder: (AdminDashboardOrder) -> Unit,
+    onPrintOrder: (AdminDashboardOrder) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        // Mitad 1: Total de productos (sin separar por ticket)
+        Card(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = KomandaTokens.SurfaceDeep),
+            border = BorderStroke(1.dp, KomandaTokens.Border)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Total de productos",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KomandaTokens.TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Suma total a preparar en cocina",
+                            fontSize = 12.sp,
+                            color = Zinc400
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .background(KomandaTokens.StatusReadyBg, CircleShape)
+                            .border(1.dp, KomandaTokens.StatusReady, CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "$totalUnits un.",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = KomandaTokens.StatusReady
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = Zinc800)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (productTotals.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "No hay productos en preparación.",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Los productos de pedidos pagados se sumarán acá.",
+                            fontSize = 13.sp,
+                            color = Zinc400
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        productTotals.forEach { product ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Zinc900, RoundedCornerShape(14.dp))
+                                    .border(1.dp, KomandaTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                                    .padding(14.dp)
+                            ) {
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .background(Color.White, RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "${product.totalQuantity}x",
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Black,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = Zinc950
+                                            )
+                                        }
+                                        Column {
+                                            Text(
+                                                text = product.name,
+                                                fontSize = 17.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = "En ${product.orderCount} ${if (product.orderCount == 1) "ticket" else "tickets"}",
+                                                fontSize = 12.sp,
+                                                color = Zinc400
+                                            )
+                                        }
+                                    }
+
+                                    if (product.options.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Column(
+                                            modifier = Modifier.padding(start = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            product.options.forEach { opt ->
+                                                Text(
+                                                    text = "+ ${opt.quantity}x ${opt.name}",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = Zinc300
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (product.notes.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Column(
+                                            modifier = Modifier.padding(start = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            product.notes.forEach { note ->
+                                                Text(
+                                                    text = "Nota $note",
+                                                    fontSize = 12.sp,
+                                                    color = Amber400
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mitad 2: Tickets en cocina
+        Card(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = KomandaTokens.SurfaceDeep),
+            border = BorderStroke(1.dp, KomandaTokens.Border)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tickets en cocina",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KomandaTokens.TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Detalle de productos por comanda",
+                            fontSize = 12.sp,
+                            color = Zinc400
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .border(1.dp, Zinc700, CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "${kitchenOrders.size} ${if (kitchenOrders.size == 1) "ticket" else "tickets"}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace,
+                            color = Zinc300
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = Zinc800)
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (kitchenOrders.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "No hay tickets pendientes en cocina.",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Cuando ingrese un pedido pagado aparecerá acá.",
+                            fontSize = 13.sp,
+                            color = Zinc400
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        kitchenOrders.forEach { order ->
+                            KitchenTicketCard(
+                                order = order,
+                                isTransitioning = transitioningOrderId == order.id,
+                                onTransition = { onTransitionOrder(order) },
+                                onPrint = { onPrintOrder(order) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun KitchenTicketCard(
+    order: AdminDashboardOrder,
+    isTransitioning: Boolean,
+    onTransition: () -> Unit,
+    onPrint: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Zinc900),
+        border = BorderStroke(1.dp, KomandaTokens.BorderSubtle)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .background(Color.White, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Compra #${order.purchaseNumber}",
+                                color = Zinc950,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(KomandaTokens.StatusPreparingBg, CircleShape)
+                                .border(1.dp, KomandaTokens.StatusPreparing, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = AdminDashboardOrder.statusLabel(order.status).uppercase(),
+                                color = KomandaTokens.StatusPreparing,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = order.customer.name,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Aprobado: ${AdminDashboardOrder.formatDate(order.approvedAt ?: order.createdAt)}",
+                        fontSize = 12.sp,
+                        color = Zinc400
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = onTransition,
+                        enabled = !isTransitioning,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KomandaTokens.StatusReady,
+                            contentColor = Color.White
+                        ),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = if (isTransitioning) "Actualizando..." else "Listo para entregar",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onPrint,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, KomandaTokens.Border),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = "Ticket", tint = Zinc300, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Ticket", fontSize = 11.sp, color = Zinc300)
+                    }
+                }
+            }
+
+            if (!order.notes.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(KomandaTokens.SurfaceDeep, RoundedCornerShape(10.dp))
+                        .border(1.dp, Amber500.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                ) {
+                    Column {
+                        Text(text = "Nota del pedido", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Amber400)
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(text = order.notes, fontSize = 12.sp, color = Zinc100)
+                    }
+                }
+            }
+
+            if (order.lines.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(KomandaTokens.SurfaceDeep, RoundedCornerShape(12.dp))
+                        .border(1.dp, KomandaTokens.BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        order.lines.forEach { line ->
+                            Column {
+                                Text(
+                                    text = "${line.quantity}x ${line.name}",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Zinc100
+                                )
+                                if (!line.note.isNullOrBlank()) {
+                                    Text(
+                                        text = "Nota: ${line.note}",
+                                        fontSize = 12.sp,
+                                        color = Amber400
+                                    )
+                                }
+                                line.options.forEach { opt ->
+                                    val qtyPrefix = if (opt.quantity > 1) "${opt.quantity}x " else ""
+                                    Text(
+                                        text = "+ $qtyPrefix${opt.name}",
+                                        fontSize = 12.sp,
+                                        color = Zinc300,
+                                        modifier = Modifier.padding(start = 12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ConnectionBadge(connectionState: ConnectionState) {
+    val (label, bg, border, text) = when (connectionState) {
+        ConnectionState.LIVE -> Quad(
+            "Conexion En vivo",
+            Emerald600.copy(alpha = 0.15f),
+            Emerald600.copy(alpha = 0.4f),
+            Color(0xFF34D399)
+        )
+        ConnectionState.RECONNECTING -> Quad(
+            "Conexion Reconectando",
+            KomandaTokens.StatusPreparingBg,
+            KomandaTokens.StatusPreparing.copy(alpha = 0.4f),
+            KomandaTokens.StatusPreparing
+        )
+        ConnectionState.CONNECTING -> Quad(
+            "Conexion Conectando",
+            Zinc700.copy(alpha = 0.2f),
+            Zinc700.copy(alpha = 0.4f),
+            Zinc300
+        )
+        ConnectionState.UNAUTHORIZED -> Quad(
+            "Sesion no autorizada", Red400.copy(alpha = 0.15f), Red400, Red400
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .background(bg, CircleShape)
+            .border(1.dp, border, CircleShape)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = label.uppercase(),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.05.em,
+            color = text
+        )
+    }
+}
+
+@Composable
+fun AdminDashboardOrderCard(
+    order: AdminDashboardOrder,
+    isTransitioning: Boolean,
+    onTransition: () -> Unit,
+    onPrint: () -> Unit,
+    onInvoice: () -> Unit,
+    onCollectCash: () -> Unit = {},
+    onVoidUnpaid: () -> Unit = {},
+    onRefundCash: () -> Unit = {}
+) {
+    val isCashPending = order.isCashPending
+    val isCashPaid = order.paymentStatus == "paid" && order.tender == "cash"
+    val cardBorderColor = if (isCashPending) Amber500.copy(alpha = 0.55f) else KomandaTokens.Border
+    val cardBorderWidth = if (isCashPending) 1.5.dp else 1.dp
+    val cardBgColor = if (isCashPending) Color(0xFF1A1610) else KomandaTokens.SurfaceDeep
+
+    // Fuerza recomposición periódica para que el countdown de la orden
+    // pendiente de efectivo no quede congelado.
+    var countdownTick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isCashPending) {
+        if (!isCashPending) return@LaunchedEffect
+        while (true) {
+            countdownTick = System.currentTimeMillis()
+            kotlinx.coroutines.delay(30_000L)
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBgColor),
+        border = BorderStroke(cardBorderWidth, cardBorderColor)
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            // Header Row: Pills (Compra #N + Source + Badge)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .background(Color.White, CircleShape)
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Compra #${order.purchaseNumber}",
+                                color = Zinc950,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (!order.pickupPin.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .background(KomandaTokens.StatusReadyBg, CircleShape)
+                                    .border(1.dp, KomandaTokens.StatusReady, CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "PIN: #${order.pickupPin}",
+                                    color = KomandaTokens.StatusReady,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .border(1.dp, if (isCashPending) Amber700 else Zinc700, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = AdminDashboardOrder.sourceLabel(order.source).uppercase(),
+                                color = if (isCashPending) Amber400 else Zinc300,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.05.em
+                            )
+                        }
+
+                        if (isCashPending) {
+                            Box(
+                                modifier = Modifier
+                                    .background(Amber500.copy(alpha = 0.15f), CircleShape)
+                                    .border(1.dp, Amber500, CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "PENDIENTE DE PAGO - EFECTIVO",
+                                    color = Amber400,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.05.em
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = order.customer.name,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Aprobado: ${AdminDashboardOrder.formatDate(order.approvedAt)}",
+                        fontSize = 13.sp,
+                        color = Zinc400
+                    )
+                    Text(
+                        text = "Creado: ${AdminDashboardOrder.formatDate(order.createdAt)}",
+                        fontSize = 13.sp,
+                        color = Zinc400
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (isCashPending) {
+                        Box(
+                            modifier = Modifier
+                                .background(Amber500.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                                .border(1.5.dp, Amber500, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "PENDIENTE DE PAGO - EFECTIVO",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = (-0.02).em,
+                                color = Amber400
+                            )
+                        }
+
+                        val nowMillis = if (countdownTick > 0L) countdownTick else System.currentTimeMillis()
+                        val isExpired = order.isPaymentExpired(nowMillis)
+                        val minutes = order.minutesRemaining(nowMillis)
+                        val expirationText = when {
+                            isExpired || (minutes != null && minutes <= 0L) -> "Tiempo de pago expirado"
+                            minutes != null -> "Expira en $minutes min"
+                            else -> null
+                        }
+                        if (expirationText != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = expirationText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isExpired) Red400 else Amber400
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Total a cobrar: $${order.total} ${order.currency}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    } else {
+                        val statusText = AdminDashboardOrder.statusLabel(order.status)
+                        val isReady = order.status == OrderStatuses.READY
+                        val statusBgColor = if (isReady) KomandaTokens.StatusReadyBg else KomandaTokens.StatusPreparingBg
+                        val statusTextColor = if (isReady) KomandaTokens.StatusReady else KomandaTokens.StatusPreparing
+                        val statusBorderColor = if (isReady) KomandaTokens.StatusReady else KomandaTokens.StatusPreparing
+
+                        Box(
+                            modifier = Modifier
+                                .background(statusBgColor, RoundedCornerShape(12.dp))
+                                .border(1.5.dp, statusBorderColor, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = statusText.uppercase(),
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = (-0.02).em,
+                                color = statusTextColor
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (!order.paymentStatus.isNullOrBlank()) {
+                        Text(
+                            text = "Pago: ${order.paymentStatus}",
+                            fontSize = 13.sp,
+                            color = Zinc400
+                        )
+                    }
+                    Text(
+                        text = "Pedido interno: ${order.id}",
+                        fontSize = 13.sp,
+                        color = Zinc400
+                    )
+                }
+
+                // Action buttons on right
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isCashPending) {
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onCollectCash,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Amber500,
+                                    contentColor = Zinc950
+                                ),
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+                            ) {
+                                Text(
+                                    text = "Cobrar en Efectivo",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onVoidUnpaid,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Red400),
+                                border = BorderStroke(1.dp, Red400.copy(alpha = 0.6f)),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "Anular Pedido Impago",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    } else {
+                        val nextLabel = AdminDashboardOrder.nextStatusLabel(order.status)
+                        if (nextLabel != null) {
+                            val isNextReady = AdminDashboardOrder.nextStatus(order.status) == OrderStatuses.READY
+                            val btnBgColor = if (isNextReady) KomandaTokens.StatusReady else KomandaTokens.AccentTertiary
+                            val btnFgColor = if (isNextReady) Color.White else KomandaTokens.AccentPrimary
+                            Button(
+                                onClick = onTransition,
+                                enabled = !isTransitioning,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = btnBgColor,
+                                    contentColor = btnFgColor
+                                ),
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+                            ) {
+                                Text(
+                                    text = if (isTransitioning) "Actualizando..." else nextLabel,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        if (isCashPaid) {
+                            OutlinedButton(
+                                onClick = onRefundCash,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Red400),
+                                border = BorderStroke(1.dp, Red400.copy(alpha = 0.6f)),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "Cancelar y Devolver Efectivo",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = onPrint,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, KomandaTokens.Border),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Print, contentDescription = "Ticket", tint = Zinc300, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Ticket", fontSize = 12.sp, color = Zinc300)
+                        }
+
+                        OutlinedButton(
+                            onClick = onInvoice,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, KomandaTokens.Border),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Receipt, contentDescription = "AFIP", tint = Zinc300, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("AFIP", fontSize = 12.sp, color = Zinc300)
+                        }
+
+                    }
+                }
+            }
+
+            // Notes Block (if present)
+            if (!order.notes.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Zinc900, RoundedCornerShape(14.dp))
+                        .border(1.dp, KomandaTokens.BorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(12.dp)
+                ) {
+                    Column {
+                        Text(text = "Notas", fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Zinc100)
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(text = order.notes, fontSize = 13.sp, color = Zinc300)
+                    }
+                }
+            }
+
+            // Products Block (if lines present)
+            if (order.lines.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Zinc900, RoundedCornerShape(16.dp))
+                        .border(1.dp, KomandaTokens.BorderSubtle, RoundedCornerShape(16.dp))
+                        .padding(16.dp)
+                ) {
+                    Column {
+                        Text(text = "Productos", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Zinc100)
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        order.lines.forEach { line ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${line.quantity}x ${line.name}",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Zinc100
+                                    )
+                                    if (!line.note.isNullOrBlank()) {
+                                        Text(text = line.note, fontSize = 12.sp, color = Zinc400)
+                                    }
+                                    line.options.forEach { opt ->
+                                        val delta = opt.priceDelta.toDoubleOrNull() ?: 0.0
+                                        val deltaStr = if (delta > 0) " (+$$delta)" else ""
+                                        Text(
+                                            text = "+ ${opt.name}$deltaStr",
+                                            fontSize = 12.sp,
+                                            color = Zinc400,
+                                            modifier = Modifier.padding(start = 12.dp)
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "$${line.lineTotal}",
+                                    fontSize = 13.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Zinc300
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        HorizontalDivider(color = Zinc800)
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = "Subtotal", fontSize = 13.sp, color = Zinc400)
+                            Text(text = "$${order.subtotal}", fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = Zinc300)
+                        }
+
+                        val discount = order.discountTotal.toDoubleOrNull() ?: 0.0
+                        if (discount > 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(text = "Descuento", fontSize = 13.sp, color = Red400)
+                                Text(text = "-$${order.discountTotal}", fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = Red400)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(text = "Total", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            Text(
+                                text = "$${order.total} ${order.currency}",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun VoidUnpaidOrderDialog(
+    order: AdminDashboardOrder,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    var confirmed by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!confirmed) onDismiss() },
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = "Anular Pedido Impago — Compra #${order.purchaseNumber}",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+                color = KomandaTokens.TextPrimary
+            )
+        },
         text = {
             Text(
                 text = "¿Seguro que querés anular este pedido impago? La orden se cancelará y no se registrará ningún movimiento de caja.",
