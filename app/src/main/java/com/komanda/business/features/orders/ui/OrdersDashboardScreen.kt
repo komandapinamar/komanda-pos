@@ -422,12 +422,6 @@ fun OrdersDashboardScreen(
                                                 }
                                             }
                                         },
-                                        onCall = {
-                                            orderManager.announceOrderReady(
-                                                purchaseNumber = order.purchaseNumber,
-                                                clientName = order.customer.name
-                                            )
-                                        }
                                     )
                                 }
                             }
@@ -939,7 +933,6 @@ fun AdminDashboardOrderCard(
     onTransition: () -> Unit,
     onPrint: () -> Unit,
     onInvoice: () -> Unit,
-    onCall: () -> Unit = {},
     onCollectCash: () -> Unit = {},
     onVoidUnpaid: () -> Unit = {},
     onRefundCash: () -> Unit = {}
@@ -1243,16 +1236,6 @@ fun AdminDashboardOrderCard(
                             Text("AFIP", fontSize = 12.sp, color = Zinc300)
                         }
 
-                        OutlinedButton(
-                            onClick = onCall,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, KomandaTokens.Border),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("VOZ", fontSize = 12.sp, color = Zinc300)
-                        }
                     }
                 }
             }

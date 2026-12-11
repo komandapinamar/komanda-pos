@@ -123,34 +123,9 @@ class OrderAnnouncer(
         else -> 9
     }
 
-    /**
-     * Called when a kitchen/order operator marks an order as READY.
-     * The Telpo audio routes through Bluetooth or 3.5mm jack to restaurant speakers.
-     */
-    fun announceOrderReady(purchaseNumber: String, clientName: String? = null) {
-        val customer = clientName?.trim()?.takeIf { it.isNotBlank() }
-        val message = if (customer != null) {
-            "¡Pedido número $purchaseNumber, a nombre de $customer, acercate a retirar!"
-        } else {
-            "¡Pedido número $purchaseNumber listo para retirar!"
-        }
-        speak(message)
-    }
+    fun announceOrderDelivered() = speak("Pedido entregado")
 
-    /**
-     * Called when order is delivered to the customer.
-     */
-    fun announceOrderDelivered(purchaseNumber: String, clientName: String? = null) {
-        val customer = clientName?.trim()?.takeIf { it.isNotBlank() }
-        val message = if (customer != null) {
-            "Pedido número $purchaseNumber, a nombre de $customer, entregado. ¡Muchas gracias!"
-        } else {
-            "Pedido número $purchaseNumber entregado. ¡Muchas gracias!"
-        }
-        speak(message)
-    }
-
-    fun speak(text: String) {
+    private fun speak(text: String) {
         synchronized(lock) {
             if (!_isInitialized.value) {
                 pendingAnnouncements.addLast(text)

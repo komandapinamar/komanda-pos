@@ -212,11 +212,8 @@ class OrderManager(
                     }
                     _lastUpdatedAt.value = currentIsoDate()
 
-                    // Voice announcement on speaker
-                    if (targetStatus == OrderStatuses.READY) {
-                        announcer?.announceOrderReady(updated.purchaseNumber, updated.customer.name)
-                    } else if (targetStatus == OrderStatuses.DELIVERED) {
-                        announcer?.announceOrderDelivered(updated.purchaseNumber, updated.customer.name)
+                    if (targetStatus == OrderStatuses.DELIVERED && updated.status == OrderStatuses.DELIVERED) {
+                        announcer?.announceOrderDelivered()
                     }
                 } else {
                     Log.e(tag, "Failed to transition order ${order.id}: ${response.code()}")
@@ -280,10 +277,6 @@ class OrderManager(
             trackingUrl = orderTrackingUrl(baseUrl, tenantId, order.id)
         )
         router.printManual(payload, targetPrinterId = targetPrinterId)
-    }
-
-    fun announceOrderReady(purchaseNumber: String, clientName: String? = null) {
-        announcer?.announceOrderReady(purchaseNumber, clientName)
     }
 
     suspend fun collectCash(
