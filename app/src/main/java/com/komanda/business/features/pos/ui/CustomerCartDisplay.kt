@@ -3,6 +3,14 @@ package com.komanda.business.features.pos.ui
 import android.app.Presentation
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.core.content.res.ResourcesCompat
+import com.komanda.business.R
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -73,20 +81,50 @@ private class CustomerDisplayController(private val context: Context) : DisplayM
         close()
         if (display == null) return
         val next = Presentation(context, display)
-        val panel = LinearLayout(next.context).apply {
+        val screen = next.context
+        val metrics = screen.resources.displayMetrics
+        val shortSide = minOf(metrics.widthPixels, metrics.heightPixels) / metrics.density
+        val scale = (shortSide / 600f).coerceIn(0.75f, 1.4f)
+        fun dp(value: Int) = (value * scale * metrics.density).toInt()
+        val root = FrameLayout(screen)
+        root.addView(ImageView(screen).apply {
+            setImageResource(R.drawable.business_mountains)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        })
+        root.addView(View(screen).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xEB101013.toInt(), 0xBA101013.toInt(), 0x24101013))
+        })
+        val panel = LinearLayout(screen).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(android.graphics.Color.BLACK)
-            val inset = (16 * resources.displayMetrics.density).toInt()
-            setPadding(inset, inset, inset, inset)
+            setPadding(dp(32), dp(24), dp(32), dp(16))
         }
-        fun label(size: Float) = TextView(next.context).apply {
-            textSize = size
-            setTextColor(android.graphics.Color.WHITE)
+        root.addView(panel)
+        fun label(size: Int, font: Int) = TextView(screen).apply {
+            textSize = size * scale
+            typeface = ResourcesCompat.getFont(screen, font)
+            setTextColor(Color.WHITE)
+            includeFontPadding = false
+            setShadowLayer(dp(3).toFloat(), 0f, 1f, Color.BLACK)
         }
-        panel.addView(label(30f).apply { text = "Tu pedido" })
-        val lines = label(24f).apply { text = summary }
-        panel.addView(ScrollView(next.context).apply { addView(lines) })
-        next.setContentView(panel)
+        val brand = LinearLayout(screen).apply { gravity = Gravity.CENTER_VERTICAL }
+        brand.addView(ImageView(screen).apply {
+            setImageResource(R.drawable.ic_launcher_foreground)
+            scaleX = 1.65f
+            scaleY = 1.65f
+        }, dp(58), dp(58))
+        brand.addView(label(36, R.font.instrument_sans_bold).apply { text = "Komanda" })
+        panel.addView(brand)
+        panel.addView(label(64, R.font.instrument_sans_bold).apply {
+            text = "Tu pedido"
+            setPadding(0, dp(16), 0, dp(12))
+        })
+        val lines = label(48, R.font.instrument_sans_semibold).apply {
+            text = summary
+            setLineSpacing(dp(7).toFloat(), 1f)
+        }
+        panel.addView(ScrollView(screen).apply { addView(lines) })
+        next.setContentView(root)
         try {
             next.show()
             window = next
