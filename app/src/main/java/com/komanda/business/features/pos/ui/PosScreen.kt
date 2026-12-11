@@ -35,8 +35,6 @@ import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Locale
 
-private val brandGold = Color(0xFFFFC421)
-
 @Composable
 fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -72,7 +70,7 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
                     Text(subtotal, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
                 Button(enabled = count > 0 && !submitting,
-                    colors = ButtonDefaults.buttonColors(containerColor = brandGold, contentColor = Zinc950),
+                    colors = ButtonDefaults.buttonColors(containerColor = KomandaTokens.AccentTertiary, contentColor = Zinc950),
                     modifier = Modifier.heightIn(min = 52.dp),
                     onClick = {
                         if (!reviewing) reviewing = true
@@ -108,7 +106,7 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
                     items(selected, key = { it.id }) { item ->
                         Surface(color = Zinc900, shape = RoundedCornerShape(14.dp)) {
                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("×${quantities[item.id]}", color = brandGold, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("×${quantities[item.id]}", color = KomandaTokens.AccentTertiary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(item.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                                     Text(amount(line(item)), color = Zinc300)
@@ -160,7 +158,7 @@ private fun ProductTile(name: String, price: String, count: Int, add: () -> Unit
                 fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(price, Modifier.weight(1f), color = Zinc300, fontSize = 18.sp)
-                if (count > 0) Surface(color = brandGold, shape = CircleShape) {
+                if (count > 0) Surface(color = KomandaTokens.AccentTertiary, shape = CircleShape) {
                     Text("×$count", Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         color = Zinc950, fontWeight = FontWeight.Bold)
                 }
