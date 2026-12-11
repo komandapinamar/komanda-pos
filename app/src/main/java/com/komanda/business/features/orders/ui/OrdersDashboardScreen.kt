@@ -97,8 +97,7 @@ fun OrdersDashboardScreen(
     isProjectorPresenting: Boolean = false,
     tenantName: String? = null,
     onLogout: (() -> Unit)? = null,
-    onCollectCash: ((AdminDashboardOrder) -> Unit)? = null,
-    onPinScreen: (() -> Unit)? = null
+    onCollectCash: ((AdminDashboardOrder) -> Unit)? = null
 ) {
     val orders by orderManager.orders.collectAsState()
     val snapshotState by orderManager.snapshotState.collectAsState()
@@ -156,11 +155,6 @@ fun OrdersDashboardScreen(
                             fontSize = 14.sp,
                             color = Zinc400
                         )
-                        if (onPinScreen != null) {
-                            TextButton(onClick = onPinScreen) {
-                                Text("Fijar pantalla", color = KomandaTokens.AccentTertiary)
-                            }
-                        }
                     }
 
                     Row(

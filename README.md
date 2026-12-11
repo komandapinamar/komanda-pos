@@ -22,10 +22,13 @@ tablero de cocina, caja e impresión térmica ESC/POS.
 
 ## Fijar la pantalla en Android
 
-Activá **Fijar aplicaciones** (o **Fijar pantalla**) en los ajustes de seguridad de Android.
-En el tablero de Komanda POS, tocá **Fijar pantalla** y confirmá el aviso del sistema.
+Komanda POS solicita fijarse automáticamente al abrirse, sin botón en el tablero.
+En un dispositivo común, Android pide confirmación. Si no aparece el aviso, revisá
+**Fijar aplicaciones** (o **Fijar pantalla**) en los ajustes de seguridad de Android.
 Para salir, usá el gesto de desfijar que indica Android; si los controles están ocultos,
 deslizá desde el borde para mostrarlos. El dispositivo puede pedir el PIN de desbloqueo.
+Si el administrador del dispositivo autoriza `com.komanda.pos` para modo kiosco,
+Android puede fijarlo sin confirmación y el administrador controla la salida.
 
 ## Backend
 
