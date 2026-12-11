@@ -20,6 +20,13 @@ tablero de cocina, caja e impresión térmica ESC/POS.
 ./gradlew :app:installDebug          # con un dispositivo/emulador conectado
 ```
 
+## Fijar la pantalla en Android
+
+Activá **Fijar aplicaciones** (o **Fijar pantalla**) en los ajustes de seguridad de Android.
+En el tablero de Komanda POS, tocá **Fijar pantalla** y confirmá el aviso del sistema.
+Para salir, usá el gesto de desfijar que indica Android; si los controles están ocultos,
+deslizá desde el borde para mostrarlos. El dispositivo puede pedir el PIN de desbloqueo.
+
 ## Backend
 
 La URL base se inyecta como `BuildConfig.DEFAULT_BASE_URL` y por defecto es

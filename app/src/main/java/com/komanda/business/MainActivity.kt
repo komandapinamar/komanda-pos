@@ -1,5 +1,7 @@
 package com.komanda.business
 
+import android.app.ActivityManager
+import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -9,6 +11,7 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -335,6 +338,7 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },
                                     onNavigateToPrinterSettings = { currentScreen = Screen.PRINTER_SETTINGS },
                                     onNavigateToProjectorSettings = { currentScreen = Screen.PROJECTOR_SETTINGS },
+                                    onPinScreen = ::pinScreen,
                                     isProjectorPresenting = isProjectorPresenting,
                                     onLogout = {
                                         lifecycleScope.launch {
@@ -372,6 +376,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun pinScreen() {
+        val activityManager = getSystemService(ActivityManager::class.java)
+        val devicePolicyManager = getSystemService(DevicePolicyManager::class.java)
+        when {
+            activityManager.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE ->
+                Toast.makeText(this, "La pantalla ya está fijada", Toast.LENGTH_SHORT).show()
+            devicePolicyManager.isLockTaskPermitted(packageName) ->
+                Toast.makeText(this, "El modo kiosco se administra desde el dispositivo", Toast.LENGTH_LONG).show()
+            else -> startLockTask()
         }
     }
 
