@@ -139,7 +139,8 @@ data class CreateDirectOrderRequest(
 data class CatalogCategoryDto(
     val id: String,
     val name: String,
-    val description: String? = null
+    val description: String? = null,
+    val status: String = "active"
 )
 
 @JsonClass(generateAdapter = true)
@@ -154,7 +155,11 @@ data class CatalogItemDto(
     val genericIcon: String? = null,
     val trackStock: Boolean = false,
     val stockQuantity: Int = 0,
-    val status: String = "active"
+    val status: String = "active",
+    val currency: String = "ARS",
+    val itemType: String = "unit",
+    val imageAssetId: String? = null,
+    val videoAssetId: String? = null
 )
 
 @JsonClass(generateAdapter = true)

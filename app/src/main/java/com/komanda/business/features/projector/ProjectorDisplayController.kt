@@ -22,10 +22,8 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.komanda.business.R
-import com.komanda.business.core.model.AdminDashboardOrder
-import com.komanda.business.core.network.ConnectionState
-import com.komanda.business.features.orders.OrderManager
-import com.komanda.business.features.projector.ui.ProjectorFloorCanvas
+import com.komanda.business.features.tv.TvMenuManager
+import com.komanda.business.features.tv.TvMenuScreen
 import com.komanda.business.ui.theme.KomandaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,15 +33,16 @@ data class ExternalDisplayInfo(
     val displayId: Int,
     val name: String,
     val width: Int,
-    val height: Int
+    val height: Int,
+    val uniqueId: String = ""
 )
 
 /**
  * Manages secondary displays connected to the Telpo:
  * 1. The Telpo's built-in rear customer display ("Pantalla HDMI") automatically and permanently
  *    shows the Komanda brand artwork ([R.drawable.rear_screen_komanda]).
- * 2. Any wireless/external projector (such as the Home Cinema DUB2800 / DUB3800) automatically
- *    shows [FloorProjectorPresentation] rendering [ProjectorFloorCanvas].
+ * 2. The selected HDMI TV shows the tenant's rotating menu, independently of POS navigation.
+ *    An explicit selection can override the Telpo's ambiguous "Pantalla HDMI" display name.
  */
 class ProjectorDisplayController(
     private val activity: ComponentActivity,
@@ -60,10 +59,13 @@ class ProjectorDisplayController(
     val isPresentingExternal: StateFlow<Boolean> = _isPresentingExternal.asStateFlow()
 
     private var rearPresentation: RearCustomerPresentation? = null
-    private var activePresentation: FloorProjectorPresentation? = null
+    private var activePresentation: TvMenuPresentation? = null
+    private val menuManagerFlow = MutableStateFlow<TvMenuManager?>(null)
 
-    private val orderManagerFlow = MutableStateFlow<OrderManager?>(null)
-    private val tenantNameFlow = MutableStateFlow<String?>(null)
+    fun bindMenu(manager: TvMenuManager?) {
+        menuManagerFlow.value = manager
+        refreshDisplays()
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
@@ -83,6 +85,9 @@ class ProjectorDisplayController(
         }
 
         override fun onDisplayChanged(displayId: Int) {
+            // Recreate with fresh display metrics rather than retaining the old surface size.
+            if (activePresentation?.display?.displayId == displayId) dismissPresentation()
+            if (rearPresentation?.display?.displayId == displayId) dismissRearPresentation()
             refreshDisplays()
         }
     }
@@ -98,12 +103,6 @@ class ProjectorDisplayController(
         dismissPresentation()
     }
 
-    fun bindOrderManager(orderManager: OrderManager?, tenantName: String?) {
-        orderManagerFlow.value = orderManager
-        tenantNameFlow.value = tenantName
-        refreshDisplays()
-    }
-
     fun refreshDisplays() {
         val presentationDisplays = displayManager
             .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
@@ -114,8 +113,18 @@ class ProjectorDisplayController(
         val secondaryDisplays = (presentationDisplays + allSecondaryDisplays)
             .distinctBy { it.displayId }
 
+        val selectedId = configStore.config.value.tvDisplayUniqueId
+        val tvDisplay = if (selectedId != null) {
+            secondaryDisplays.firstOrNull { displaySelectionKey(it) == selectedId }
+        } else {
+            secondaryDisplays.filterNot { isRearCustomerDisplay(it) }
+                .maxByOrNull { displayPixelArea(it) }
+        }
+
         // 1. Rear customer screen on the back of the Telpo ("Pantalla HDMI")
-        val rearDisplay = secondaryDisplays.firstOrNull { isRearCustomerDisplay(it) }
+        val rearDisplay = secondaryDisplays.firstOrNull {
+            isRearCustomerDisplay(it) && it.displayId != tvDisplay?.displayId
+        }
         if (rearDisplay != null) {
             if (rearPresentation?.display?.displayId != rearDisplay.displayId ||
                 rearPresentation?.isShowing != true
@@ -126,32 +135,24 @@ class ProjectorDisplayController(
             dismissRearPresentation()
         }
 
-        // 2. External / wireless floor projector displays (DUB2800 / DUB3800 / Cast)
-        val projectorDisplays = secondaryDisplays
-            .filterNot { isRearCustomerDisplay(it) }
-            .sortedWith(
-                compareBy<Display> { displayPriorityRank(it) }
-                    .thenByDescending { displayPixelArea(it) }
-                    .thenByDescending { it.displayId }
-            )
-
-        _connectedDisplays.value = projectorDisplays.map { display ->
+        _connectedDisplays.value = secondaryDisplays.map { display ->
             val metrics = android.util.DisplayMetrics()
             @Suppress("DEPRECATION")
             display.getRealMetrics(metrics)
             ExternalDisplayInfo(
                 displayId = display.displayId,
-                name = display.name ?: "Proyector #${display.displayId}",
+                name = display.name ?: "Pantalla #${display.displayId}",
                 width = metrics.widthPixels,
-                height = metrics.heightPixels
+                height = metrics.heightPixels,
+                uniqueId = displaySelectionKey(display)
             )
         }
 
-        val firstProjector = projectorDisplays.firstOrNull()
+        val firstProjector = tvDisplay
         val shouldPresentProjector = configStore.config.value.autoProjectOnExternalDisplay &&
             firstProjector != null
 
-        if (shouldPresentProjector && firstProjector != null) {
+        if (shouldPresentProjector) {
             if (activePresentation?.display?.displayId != firstProjector.displayId ||
                 activePresentation?.isShowing != true
             ) {
@@ -185,17 +186,14 @@ class ProjectorDisplayController(
     private fun showOnDisplay(display: Display) {
         dismissPresentation()
         runCatching {
-            val presentation = FloorProjectorPresentation(
+            val presentation = TvMenuPresentation(
                 activity = activity,
                 display = display,
-                orderManagerFlow = orderManagerFlow,
-                tenantNameFlow = tenantNameFlow,
-                configStore = configStore
+                menuManagerFlow = menuManagerFlow
             )
             presentation.show()
             activePresentation = presentation
             _isPresentingExternal.value = true
-            Log.i(tag, "Projector Presentation active on display '${display.name}' (${display.displayId})")
         }.onFailure { err ->
             Log.w(tag, "Failed to show Presentation on external display", err)
             _isPresentingExternal.value = false
@@ -224,19 +222,9 @@ class ProjectorDisplayController(
             name.contains("sub")
     }
 
-    private fun displayPriorityRank(display: Display): Int {
-        val name = (display.name ?: "").lowercase()
-        return when {
-            name.contains("dub") ||
-                name.contains("projector") ||
-                name.contains("proyector") ||
-                name.contains("wireless") ||
-                name.contains("wifi") ||
-                name.contains("miracast") ||
-                name.contains("cast") -> 0
-            else -> 1
-        }
-    }
+    // Android's stable Display.uniqueId is a hidden API. Public display id plus name prevents
+    // silently routing to a different device; after a reboot the operator may need to reselect.
+    private fun displaySelectionKey(display: Display): String = "${display.displayId}:${display.name}"
 
     private fun displayPixelArea(display: Display): Int {
         val metrics = android.util.DisplayMetrics()
@@ -294,17 +282,22 @@ private class RearCustomerPresentation(
     }
 }
 
-private class FloorProjectorPresentation(
+private class TvMenuPresentation(
     private val activity: ComponentActivity,
     display: Display,
-    private val orderManagerFlow: StateFlow<OrderManager?>,
-    private val tenantNameFlow: StateFlow<String?>,
-    private val configStore: ProjectorConfigStore
+    private val menuManagerFlow: StateFlow<TvMenuManager?>
 ) : Presentation(activity, display) {
+    private var content: ComposeView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window?.let {
+            androidx.core.view.WindowCompat.getInsetsController(it, it.decorView).apply {
+                systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
 
         val composeView = ComposeView(context).apply {
             setViewTreeLifecycleOwner(activity)
@@ -312,32 +305,18 @@ private class FloorProjectorPresentation(
             setViewTreeSavedStateRegistryOwner(activity)
             setContent {
                 KomandaTheme {
-                    val orderManager by orderManagerFlow.collectAsState()
-                    val tenantName by tenantNameFlow.collectAsState()
-                    val orders: List<AdminDashboardOrder> = if (orderManager != null) {
-                        val list by orderManager!!.orders.collectAsState()
-                        list
-                    } else {
-                        emptyList()
-                    }
-                    val connectionState: ConnectionState = if (orderManager != null) {
-                        val state by orderManager!!.connectionState.collectAsState()
-                        state
-                    } else {
-                        ConnectionState.LIVE
-                    }
-                    val config by configStore.config.collectAsState()
-
-                    ProjectorFloorCanvas(
-                        orders = orders,
-                        connectionState = connectionState,
-                        config = config,
-                        tenantName = tenantName,
-                        showCalibrationGuides = false
-                    )
+                    val menuManager by menuManagerFlow.collectAsState()
+                    TvMenuScreen(menuManager)
                 }
             }
         }
+        content = composeView
         setContentView(composeView)
+    }
+
+    override fun onStop() {
+        content?.disposeComposition()
+        content = null
+        super.onStop()
     }
 }
