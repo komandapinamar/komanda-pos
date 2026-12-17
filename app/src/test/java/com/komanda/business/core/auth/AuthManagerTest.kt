@@ -53,6 +53,9 @@ class FakeSessionStorage : SessionStorage {
 }
 
 class FakeKomandaApi : KomandaApi {
+    override suspend fun verifyStaff(tenantId: String, credentials: com.komanda.business.core.network.MobileLoginRequest):
+        retrofit2.Response<com.komanda.business.core.network.StaffVerification> = error("Unexpected staff verification")
+
     var loginResult: Response<MobileLoginResponse> = Response.success(
         MobileLoginResponse("token_123", "2026-09-04T12:00:00Z")
     )

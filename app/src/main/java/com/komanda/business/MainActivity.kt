@@ -61,6 +61,8 @@ import kotlinx.coroutines.launch
 enum class Screen {
     ORDERS_DASHBOARD,
     TAKE_ORDER,
+    BACKOFFICE_LOGIN,
+    BACKOFFICE,
     PRINTER_SETTINGS,
 }
 
@@ -181,7 +183,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             KomandaTheme {
                 val authState by authManager.authState.collectAsStateWithLifecycle()
-                var currentScreen by remember { mutableStateOf(Screen.ORDERS_DASHBOARD) }
 
                 when (val state = authState) {
                     is AuthState.Initializing -> {
@@ -204,8 +205,6 @@ class MainActivity : ComponentActivity() {
                         LoginScreen(
                             isLoading = state is AuthState.Loading,
                             errorMessage = (state as? AuthState.Error)?.message,
-                            serverUrl = currentBaseUrl,
-                            onServerUrlChanged = { updateServerUrl(it) },
                             onLogin = { email, password ->
                                 lifecycleScope.launch {
                                     authManager.login(email, password)
@@ -254,6 +253,10 @@ class MainActivity : ComponentActivity() {
                     }
                     is AuthState.Authenticated -> {
                         val session = state.session
+                        var currentScreen by remember(session.token, session.tenantId) { mutableStateOf(Screen.ORDERS_DASHBOARD) }
+                        androidx.activity.compose.BackHandler(currentScreen != Screen.ORDERS_DASHBOARD) {
+                            currentScreen = if (currentScreen == Screen.PRINTER_SETTINGS) Screen.BACKOFFICE else Screen.ORDERS_DASHBOARD
+                        }
 
                         val orderMgr = remember(session.tenantId, session.token, currentBaseUrl) {
                             val sseListener = SseOrderEventListener(
@@ -324,12 +327,7 @@ class MainActivity : ComponentActivity() {
                                     billingService = billingSvc,
                                     tenantName = session.tenantName.ifBlank { null },
                                     onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },
-                                    onNavigateToPrinterSettings = { currentScreen = Screen.PRINTER_SETTINGS },
-                                    onLogout = {
-                                        lifecycleScope.launch {
-                                            authManager.logout()
-                                        }
-                                    }
+                                    onOpenBackoffice = { currentScreen = Screen.BACKOFFICE_LOGIN }
                                 )
                             }
                             Screen.TAKE_ORDER -> {
@@ -342,10 +340,26 @@ class MainActivity : ComponentActivity() {
                                     onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
                                 )
                             }
+                            Screen.BACKOFFICE_LOGIN -> StaffGate(
+                                verify = { email, password ->
+                                    api.verifyStaff(session.tenantId, com.komanda.business.core.network.MobileLoginRequest(email, password))
+                                        .body()?.authorized == true
+                                },
+                                onVerified = { currentScreen = Screen.BACKOFFICE },
+                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                            )
+                            Screen.BACKOFFICE -> Backoffice(
+                                tenant = session.tenantName,
+                                server = currentBaseUrl,
+                                onServerChange = { url -> lifecycleScope.launch { authManager.logout(); updateServerUrl(url) } },
+                                onPrinters = { currentScreen = Screen.PRINTER_SETTINGS },
+                                onLogout = { lifecycleScope.launch { authManager.logout() } },
+                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                            )
                             Screen.PRINTER_SETTINGS -> {
                                 PrinterSettingsScreen(
                                     router = printerRouter,
-                                    onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                                    onBack = { currentScreen = Screen.BACKOFFICE }
                                 )
                             }
                         }
