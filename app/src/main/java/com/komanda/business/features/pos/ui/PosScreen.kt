@@ -29,22 +29,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.komanda.business.core.network.CatalogItemDto
+import com.komanda.business.features.orders.ui.rememberOrderActions
+import com.komanda.business.features.orders.ui.UndoControls
 import com.komanda.business.features.pos.DirectOrderResult
 import com.komanda.business.features.pos.PosManager
 import com.komanda.business.ui.theme.*
-import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
 fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
+    val actions = rememberOrderActions()
     val categories by posManager.categories.collectAsState()
     val items by posManager.items.collectAsState()
     val quantities by posManager.quantities.collectAsState()
     val loading by posManager.isLoading.collectAsState()
-    val submitting by posManager.submitting.collectAsState()
+    val sending by posManager.submitting.collectAsState()
+    val pending = actions.actions.singleOrNull()
+    val submitting = pending != null || sending
     var reviewing by rememberSaveable { mutableStateOf(false) }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -61,7 +64,9 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
     val goBack = { if (reviewing) reviewing = false else onBack() }
 
     LaunchedEffect(posManager) { posManager.loadCatalog() }
-    BackHandler(reviewing) { if (!submitting) reviewing = false }
+    BackHandler(reviewing) {
+        if (!submitting) reviewing = false else pending?.undo()
+    }
 
     Scaffold(containerColor = Zinc950, bottomBar = {
         Surface(color = Zinc900) {
@@ -71,16 +76,21 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
                     Text(if (reviewing) "Subtotal" else "$count " + if (count == 1) "unidad" else "unidades", color = Zinc300)
                     Text(subtotal, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
-                Button(enabled = count > 0 && !submitting,
+                if (pending != null && pending.seconds > 0) {
+                    UndoControls(pending)
+                } else Button(enabled = count > 0 && !submitting,
                     colors = ButtonDefaults.buttonColors(containerColor = KomandaTokens.AccentTertiary, contentColor = Zinc950),
                     modifier = Modifier.heightIn(min = 52.dp),
                     onClick = {
                         if (!reviewing) reviewing = true
-                        else if (!posManager.submitting.value) scope.launch {
+                        else if (!posManager.submitting.value && pending == null) {
                             error = null
-                            when (val result = posManager.submitDirectOrder()) {
-                                is DirectOrderResult.Success -> onOrderCreated()
-                                is DirectOrderResult.Error -> error = result.message
+                            actions.schedule("new", "Crear pedido") {
+                                when (val result = posManager.submitDirectOrder()) {
+                                    is DirectOrderResult.Success -> onOrderCreated()
+                                    is DirectOrderResult.Error -> error = result.message
+                                }
+                                true
                             }
                         }
                     }) {
@@ -104,6 +114,7 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
             }
             if (reviewing) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                    item { OrderDetails(posManager, enabled = !submitting) }
                     if (selected.isEmpty()) item { Text("El carrito está vacío.", color = Zinc300) }
                     items(selected, key = { it.id }) { item ->
                         val quantity = quantities[item.id] ?: 0
@@ -124,7 +135,6 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
                             }
                         }
                     }
-                    item { OptionalOrderDetails(posManager) }
                     error?.let { message -> item { Text(message, color = Red400) } }
                 }
             } else {
@@ -175,19 +185,25 @@ private fun ProductTile(name: String, price: String, count: Int, add: () -> Unit
 }
 
 @Composable
-private fun OptionalOrderDetails(manager: PosManager) {
+private fun OrderDetails(manager: PosManager, enabled: Boolean) {
     val customer by manager.customerName.collectAsState()
     val discount by manager.discountCode.collectAsState()
     val notes by manager.notes.collectAsState()
-    var expanded by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { expanded = !expanded }) {
-            Text(if (expanded) "Ocultar detalles" else "Cliente, descuento y notas", color = Zinc300)
+        Text("Datos del cliente", color = Zinc300, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                customer, manager::setCustomerName, Modifier.weight(1f), enabled = enabled,
+                label = { Text("Nombre del cliente") }, singleLine = true
+            )
+            OutlinedTextField(
+                discount, { manager.setDiscountCode(it.uppercase()) }, Modifier.weight(1f), enabled = enabled,
+                label = { Text("Código de descuento") }, singleLine = true
+            )
         }
-        if (expanded) {
-            OutlinedTextField(customer, manager::setCustomerName, Modifier.fillMaxWidth(), label = { Text("Nombre del cliente") }, singleLine = true)
-            OutlinedTextField(discount, { manager.setDiscountCode(it.uppercase()) }, Modifier.fillMaxWidth(), label = { Text("Código de descuento") }, singleLine = true)
-            OutlinedTextField(notes, manager::setNotes, Modifier.fillMaxWidth(), label = { Text("Notas del pedido") })
-        }
+        OutlinedTextField(
+            notes, manager::setNotes, Modifier.fillMaxWidth(), enabled = enabled,
+            label = { Text("Notas del pedido") }
+        )
     }
 }

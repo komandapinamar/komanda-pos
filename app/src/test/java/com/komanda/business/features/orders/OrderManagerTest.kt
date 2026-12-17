@@ -407,6 +407,42 @@ class OrderManagerTest {
         assertEquals("pending", manager.orders.value.single().paymentStatus)
     }
 
+    @Test fun undoReadyAndDeliveryAvoidsPatchAndConfirmationUsesOnlyCurrentVersion() = runBlocking {
+        val original = cashOrder("order", "paid", "5821")
+        val requests = mutableListOf<TransitionOrderRequest>()
+        val api = apiWithCollectCash(
+            list = { Response.success(TenantOrdersListResponse(listOf(original))) },
+            transition = { tenant, id, version, body ->
+                assertEquals("tenant", tenant)
+                assertEquals(original.id, id)
+                assertEquals((requests.size + 1).toString(), version)
+                requests.add(body)
+                Response.success(original.copy(fulfillmentStatus = body.fulfillmentStatus, version = requests.size + 1))
+            }
+        )
+        val manager = OrderManager("tenant", api, stream())
+        manager.refreshOrders()
+        eventually { manager.snapshotState.value == SnapshotState.Ready }
+        val queue = OrderActions(this) { error(it) }
+        for ((index, target) in listOf("ready", "delivered").withIndex()) {
+            val before = manager.orders.value.single()
+            queue.schedule(before.id, target) { manager.transitionOrder(before) }
+            queue.actions.single().undo()
+            eventually { queue.actions.isEmpty() }
+            assertEquals(index, requests.size)
+            assertEquals(before, manager.orders.value.single())
+
+            queue.schedule(before.id, target) { manager.transitionOrder(before) }
+            queue.actions.single().confirm()
+            eventually { queue.actions.isEmpty() }
+            assertEquals(target, requests.last().fulfillmentStatus)
+            assertEquals(if (target == "delivered") "5821" else null, requests.last().pickupPin)
+            assertFalse(manager.transitionOrder(before))
+            assertEquals(index + 1, requests.size)
+        }
+        assertTrue(manager.orders.value.isEmpty())
+    }
+
     @Test fun transitionOrderDoesNothingWhenOrderIsCashPending() = runBlocking {
         var transitionCalled = false
         val api = apiWithCollectCash(

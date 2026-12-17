@@ -48,7 +48,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +63,9 @@ import com.komanda.business.core.model.AdminDashboardOrder
 import com.komanda.business.core.model.KitchenProductAggregate
 import com.komanda.business.core.model.OrderStatuses
 import com.komanda.business.core.network.ConnectionState
+import com.komanda.business.features.billing.BillingResult
 import com.komanda.business.features.billing.BillingService
+import com.komanda.business.features.orders.OrderActions
 import com.komanda.business.features.orders.CollectCashResult
 import com.komanda.business.features.orders.OrderManager
 import com.komanda.business.features.orders.RefundCashResult
@@ -85,11 +86,12 @@ import com.komanda.business.ui.theme.Zinc700
 import com.komanda.business.ui.theme.Zinc800
 import com.komanda.business.ui.theme.Zinc900
 import com.komanda.business.ui.theme.Zinc950
-import kotlinx.coroutines.launch
 
 @Composable
-fun OrdersDashboardScreen(
+internal fun OrdersDashboardScreen(
     orderManager: OrderManager,
+    orderActions: OrderActions,
+    tenantId: String,
     billingService: BillingService? = null,
     onNavigateToPos: () -> Unit,
     onNavigateToPrinterSettings: (() -> Unit)? = null,
@@ -103,8 +105,15 @@ fun OrdersDashboardScreen(
     val snapshotState by orderManager.snapshotState.collectAsState()
     val connectionState by orderManager.connectionState.collectAsState()
     val lastUpdatedAt by orderManager.lastUpdatedAt.collectAsState()
-    val transitioningOrderId by orderManager.transitioningOrderId.collectAsState()
-    val scope = rememberCoroutineScope()
+    val busyIds = orderActions.actions.mapTo(mutableSetOf()) { it.id }
+
+    fun scheduleTransition(order: AdminDashboardOrder) {
+        val label = AdminDashboardOrder.nextStatusLabel(order.status) ?: return
+        orderActions.schedule(order.id, "Compra #${order.purchaseNumber} · $label") {
+            orderManager.transitionOrder(order)
+        }
+    }
+
     var orderToPrint by remember { mutableStateOf<AdminDashboardOrder?>(null) }
     var orderToCollectCash by remember { mutableStateOf<AdminDashboardOrder?>(null) }
     var orderToRefundCash by remember { mutableStateOf<AdminDashboardOrder?>(null) }
@@ -371,8 +380,8 @@ fun OrdersDashboardScreen(
                                 productTotals = kitchenProductTotals,
                                 totalUnits = totalKitchenUnits,
                                 kitchenOrders = kitchenOrders,
-                                transitioningOrderId = transitioningOrderId,
-                                onTransitionOrder = { orderManager.transitionOrder(it) },
+                                busyIds = busyIds,
+                                onTransitionOrder = ::scheduleTransition,
                                 onPrintOrder = { orderToPrint = it }
                             )
                         } else if (orders.isEmpty() && snapshotState == SnapshotState.Ready) {
@@ -400,8 +409,8 @@ fun OrdersDashboardScreen(
                                 orders.forEach { order ->
                                     AdminDashboardOrderCard(
                                         order = order,
-                                        isTransitioning = transitioningOrderId == order.id,
-                                        onTransition = { orderManager.transitionOrder(order) },
+                                        isTransitioning = order.id in busyIds,
+                                        onTransition = { scheduleTransition(order) },
                                         onCollectCash = {
                                             if (onCollectCash != null) {
                                                 onCollectCash(order)
@@ -416,9 +425,9 @@ fun OrdersDashboardScreen(
                                         },
                                         onInvoice = {
                                             billingService?.let { bs ->
-                                                scope.launch {
-                                                    // todo: por que seria demo?
-                                                    bs.invoiceOrder("demo", order)
+                                                orderActions.schedule(order.id, "Compra #${order.purchaseNumber} · Facturar") {
+                                                    orderManager.isCurrent(order) &&
+                                                        bs.invoiceOrder(tenantId, order) is BillingResult.Success
                                                 }
                                             }
                                         },
@@ -437,7 +446,7 @@ fun OrdersDashboardScreen(
                 printers = configuredPrinters,
                 onDismiss = { orderToPrint = null },
                 onSelectPrinter = { targetId ->
-                    scope.launch {
+                    orderActions.schedule(order.id, "Compra #${order.purchaseNumber} · Imprimir ticket") {
                         orderManager.printOrderTicket(order, targetPrinterId = targetId)
                     }
                     orderToPrint = null
@@ -466,10 +475,10 @@ fun OrdersDashboardScreen(
                 order = order,
                 onDismiss = { orderToVoidUnpaid = null },
                 onConfirm = {
-                    scope.launch {
+                    orderActions.schedule(order.id, "Compra #${order.purchaseNumber} · Anular") {
                         orderManager.voidUnpaidOrder(order, "unpaid_cash_voided_by_pos")
-                        orderToVoidUnpaid = null
                     }
+                    orderToVoidUnpaid = null
                 }
             )
         }
@@ -481,7 +490,7 @@ fun KitchenModeSplitSection(
     productTotals: List<KitchenProductAggregate>,
     totalUnits: Int,
     kitchenOrders: List<AdminDashboardOrder>,
-    transitioningOrderId: String?,
+    busyIds: Set<String>,
     onTransitionOrder: (AdminDashboardOrder) -> Unit,
     onPrintOrder: (AdminDashboardOrder) -> Unit
 ) {
@@ -712,7 +721,7 @@ fun KitchenModeSplitSection(
                         kitchenOrders.forEach { order ->
                             KitchenTicketCard(
                                 order = order,
-                                isTransitioning = transitioningOrderId == order.id,
+                                isTransitioning = order.id in busyIds,
                                 onTransition = { onTransitionOrder(order) },
                                 onPrint = { onPrintOrder(order) }
                             )
@@ -812,6 +821,7 @@ fun KitchenTicketCard(
 
                     OutlinedButton(
                         onClick = onPrint,
+                        enabled = !isTransitioning,
                         shape = CircleShape,
                         border = BorderStroke(1.dp, KomandaTokens.Border),
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
@@ -985,22 +995,6 @@ fun AdminDashboardOrderCard(
                             )
                         }
 
-                        if (!order.pickupPin.isNullOrBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .background(KomandaTokens.StatusReadyBg, CircleShape)
-                                    .border(1.dp, KomandaTokens.StatusReady, CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "PIN: #${order.pickupPin}",
-                                    color = KomandaTokens.StatusReady,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
                         Box(
                             modifier = Modifier
                                 .border(1.dp, if (isCashPending) Amber700 else Zinc700, CircleShape)
@@ -1144,6 +1138,7 @@ fun AdminDashboardOrderCard(
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = onCollectCash,
+                                enabled = !isTransitioning,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Amber500,
                                     contentColor = Zinc950
@@ -1159,6 +1154,7 @@ fun AdminDashboardOrderCard(
                             }
                             OutlinedButton(
                                 onClick = onVoidUnpaid,
+                                enabled = !isTransitioning,
                                 shape = CircleShape,
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Red400),
                                 border = BorderStroke(1.dp, Red400.copy(alpha = 0.6f)),
@@ -1197,6 +1193,7 @@ fun AdminDashboardOrderCard(
                         if (isCashPaid) {
                             OutlinedButton(
                                 onClick = onRefundCash,
+                                enabled = !isTransitioning,
                                 shape = CircleShape,
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Red400),
                                 border = BorderStroke(1.dp, Red400.copy(alpha = 0.6f)),
@@ -1214,6 +1211,7 @@ fun AdminDashboardOrderCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = onPrint,
+                            enabled = !isTransitioning,
                             shape = CircleShape,
                             border = BorderStroke(1.dp, KomandaTokens.Border),
                             colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
@@ -1226,6 +1224,7 @@ fun AdminDashboardOrderCard(
 
                         OutlinedButton(
                             onClick = onInvoice,
+                            enabled = !isTransitioning,
                             shape = CircleShape,
                             border = BorderStroke(1.dp, KomandaTokens.Border),
                             colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
@@ -1495,9 +1494,10 @@ fun CollectCashDialog(
 ) {
     var authMethod by remember { mutableStateOf("pickup_pin") }
     var pin by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
+    val actions = rememberOrderActions()
+    val pending = actions.actions.singleOrNull()
+    val isLoading = pending != null
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
@@ -1613,10 +1613,10 @@ fun CollectCashDialog(
                             },
                             shape = RoundedCornerShape(16.dp),
                             label = { Text("PIN de 4 dígitos") },
-                            placeholder = { Text("Ej: 1234", color = Zinc600) },
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Number,
+                                keyboardType = KeyboardType.NumberPassword,
                                 imeAction = ImeAction.Done
                             ),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -1680,15 +1680,19 @@ fun CollectCashDialog(
                 authMethod == "account_auth"
             )
 
-            Button(
+            if (pending != null && pending.seconds > 0) {
+                UndoControls(pending)
+            } else Button(
                 onClick = {
                     if (!canConfirm) return@Button
-                    isLoading = true
                     errorMessage = null
-                    scope.launch {
+                    actions.schedule(order.id, "Compra #${order.purchaseNumber} · Cobrar") {
+                        if (!orderManager.isCurrent(order)) {
+                            errorMessage = "El pedido cambió. Cerrá esta ventana y revisá su estado."
+                            return@schedule true
+                        }
                         val code = if (authMethod == "pickup_pin") pin else null
                         val result = orderManager.collectCash(order, authMethod, code)
-                        isLoading = false
                         when (result) {
                             is CollectCashResult.Success -> {
                                 onDismiss()
@@ -1697,6 +1701,7 @@ fun CollectCashDialog(
                                 errorMessage = result.message
                             }
                         }
+                        true
                     }
                 },
                 enabled = canConfirm,
@@ -1717,10 +1722,7 @@ fun CollectCashDialog(
             }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !isLoading
-            ) {
+            if (!isLoading) TextButton(onClick = onDismiss) {
                 Text("Cancelar", color = Zinc400)
             }
         },
@@ -1736,9 +1738,10 @@ fun RefundCashDialog(
 ) {
     var reason by remember { mutableStateOf("") }
     var operatorNote by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
+    val actions = rememberOrderActions()
+    val pending = actions.actions.singleOrNull()
+    val isLoading = pending != null
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = { if (!isLoading) onDismiss() },
@@ -1843,22 +1846,27 @@ fun RefundCashDialog(
         confirmButton = {
             val canConfirm = !isLoading && reason.trim().isNotEmpty()
 
-            Button(
+            if (pending != null && pending.seconds > 0) {
+                UndoControls(pending)
+            } else Button(
                 onClick = {
                     if (!canConfirm) return@Button
-                    isLoading = true
                     errorMessage = null
-                    scope.launch {
+                    actions.schedule(order.id, "Compra #${order.purchaseNumber} · Devolver efectivo") {
+                        if (!orderManager.isCurrent(order)) {
+                            errorMessage = "El pedido cambió. Cerrá esta ventana y revisá su estado."
+                            return@schedule true
+                        }
                         val result = orderManager.refundCash(
                             order,
                             reason.trim(),
                             operatorNote.trim().ifEmpty { null }
                         )
-                        isLoading = false
                         when (result) {
                             is RefundCashResult.Success -> onDismiss()
                             is RefundCashResult.Error -> errorMessage = result.message
                         }
+                        true
                     }
                 },
                 enabled = canConfirm,
@@ -1879,7 +1887,7 @@ fun RefundCashDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isLoading) {
+            if (!isLoading) TextButton(onClick = onDismiss) {
                 Text("Cancelar", color = Zinc400)
             }
         },

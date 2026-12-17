@@ -12,6 +12,7 @@ import com.komanda.business.core.network.SseOrderEventListener
 import com.komanda.business.core.network.RefundCashRequest
 import com.komanda.business.core.network.TransitionOrderRequest
 import com.komanda.business.hardware.printing.model.PrinterConfig
+import com.komanda.business.hardware.printing.model.PrintResult
 import com.komanda.business.hardware.printing.PrinterRouter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,9 +59,6 @@ class OrderManager(
 
     private val _lastUpdatedAt = MutableStateFlow<String?>(null)
     val lastUpdatedAt: StateFlow<String?> = _lastUpdatedAt.asStateFlow()
-
-    private val _transitioningOrderId = MutableStateFlow<String?>(null)
-    val transitioningOrderId: StateFlow<String?> = _transitioningOrderId.asStateFlow()
 
     val connectionState: StateFlow<ConnectionState> = sseListener.connectionState
 
@@ -183,100 +181,67 @@ class OrderManager(
         }
     }
 
-    fun transitionOrder(order: AdminDashboardOrder) {
-        if (order.isCashPending) return
-        val version = order.version ?: return
-        val targetStatus = AdminDashboardOrder.nextStatus(order.status) ?: return
-
-        _transitioningOrderId.value = order.id
-
-        scope.launch {
-            try {
-                val pinToSend = if (targetStatus == OrderStatuses.DELIVERED) order.pickupPin else null
-                val response = api.transitionOrderStatus(
-                    tenantId = tenantId,
-                    orderId = order.id,
-                    version = version.toString(),
-                    body = TransitionOrderRequest(
-                        fulfillmentStatus = targetStatus,
-                        pickupPin = pinToSend
-                    )
-                )
-
-                if (response.isSuccessful && response.body() != null) {
-                    val updated = response.body()!!.toDashboardOrder()
-                    orderMutex.withLock {
-                        _orders.value = _orders.value.mapNotNull {
-                            if (it.id != updated.id) it else updated.takeIf { it.isActive() }
-                        }
-                    }
-                    _lastUpdatedAt.value = currentIsoDate()
-
-                    if (targetStatus == OrderStatuses.DELIVERED && updated.status == OrderStatuses.DELIVERED) {
-                        announcer?.announceOrderDelivered()
-                    }
-                } else {
-                    Log.e(tag, "Failed to transition order ${order.id}: ${response.code()}")
-                }
-            } catch (e: Exception) {
-                Log.e(tag, "Error transitioning order ${order.id}", e)
-            } finally {
-                _transitioningOrderId.value = null
-            }
-        }
+    fun isCurrent(order: AdminDashboardOrder): Boolean = orders.value.any {
+        it.id == order.id && it.version == order.version && it.status == order.status &&
+            it.paymentStatus == order.paymentStatus
     }
 
-    fun voidUnpaidOrder(order: AdminDashboardOrder, reason: String) {
+    suspend fun transitionOrder(order: AdminDashboardOrder): Boolean {
+        if (order.isCashPending) return false
+        val next = AdminDashboardOrder.nextStatus(order.status) ?: return false
+        return applyTransition(order, TransitionOrderRequest(
+            fulfillmentStatus = next,
+            pickupPin = order.pickupPin.takeIf { next == OrderStatuses.DELIVERED }
+        ))
+    }
+
+    suspend fun voidUnpaidOrder(order: AdminDashboardOrder, reason: String): Boolean {
         if (order.status == OrderStatuses.CANCELLED) {
-            scope.launch {
-                orderMutex.withLock {
-                    _orders.value = _orders.value.filter { it.id != order.id }
-                }
-            }
-            return
+            orderMutex.withLock { _orders.value = _orders.value.filterNot { it.id == order.id } }
+            return true
         }
-        if (!order.isCashPending) return
-        val version = order.version ?: return
-
-        _transitioningOrderId.value = order.id
-
-        scope.launch {
-            try {
-                val response = api.transitionOrderStatus(
-                    tenantId = tenantId,
-                    orderId = order.id,
-                    version = version.toString(),
-                    body = TransitionOrderRequest(
-                        fulfillmentStatus = OrderStatuses.CANCELLED,
-                        reason = reason
-                    )
-                )
-
-                if (response.isSuccessful && response.body() != null) {
-                    val updated = response.body()!!.toDashboardOrder()
-                    orderMutex.withLock {
-                        _orders.value = _orders.value.mapNotNull {
-                            if (it.id != updated.id) it else updated.takeIf { it.isActive() }
-                        }
-                    }
-                    _lastUpdatedAt.value = currentIsoDate()
-                } else {
-                    Log.e(tag, "Failed to void unpaid order ${order.id}: ${response.code()}")
-                }
-            } catch (e: Exception) {
-                Log.e(tag, "Error voiding unpaid order ${order.id}", e)
-            } finally {
-                _transitioningOrderId.value = null
-            }
-        }
+        if (!order.isCashPending) return false
+        return applyTransition(order, TransitionOrderRequest(
+            fulfillmentStatus = OrderStatuses.CANCELLED,
+            reason = reason
+        ))
     }
 
-    suspend fun printOrderTicket(order: AdminDashboardOrder, targetPrinterId: String? = null) {
-        val router = printerRouter ?: return
+    private suspend fun applyTransition(order: AdminDashboardOrder, request: TransitionOrderRequest): Boolean {
+        val version = order.version ?: return false
+        if (!isCurrent(order)) return false
+        val updated = try {
+            api.transitionOrderStatus(tenantId, order.id, version.toString(), request)
+                .body()?.toDashboardOrder()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (updated == null || updated.id != order.id || updated.status != request.fulfillmentStatus) {
+            refreshSingleOrder(order.id)
+            return false
+        }
+        orderMutex.withLock {
+            // A newer SSE event may already have arrived while the PATCH was in flight.
+            if (isCurrent(order)) {
+                _orders.value = _orders.value.mapNotNull {
+                    if (it.id != updated.id) it else updated.takeIf { it.isActive() }
+                }
+                _lastUpdatedAt.value = currentIsoDate()
+            }
+        }
+        if (updated.status == OrderStatuses.DELIVERED) announcer?.announceOrderDelivered()
+        return true
+    }
+
+    suspend fun printOrderTicket(order: AdminDashboardOrder, targetPrinterId: String? = null): Boolean {
+        val router = printerRouter ?: return false
         val payload = order.toTicketPayload(tenantName = tenantName).copy(
             trackingUrl = orderTrackingUrl(baseUrl, tenantId, order.id)
         )
-        router.printManual(payload, targetPrinterId = targetPrinterId)
+        val results = router.printManual(payload, targetPrinterId = targetPrinterId)
+        return results.isNotEmpty() && results.values.all { it == PrintResult.Success }
     }
 
     suspend fun collectCash(

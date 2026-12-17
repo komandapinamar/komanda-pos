@@ -5,15 +5,21 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
-import android.view.ViewGroup
+import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,7 +47,7 @@ data class ExternalDisplayInfo(
 /**
  * Manages secondary displays connected to the Telpo:
  * 1. The Telpo's built-in rear customer display ("Pantalla HDMI") automatically and permanently
- *    shows the Komanda brand artwork ([R.drawable.rear_screen_komanda]).
+ *    plays the Komanda CRT loop, with a static fallback.
  * 2. Any wireless/external projector (such as the Home Cinema DUB2800 / DUB3800) automatically
  *    shows [FloorProjectorPresentation] rendering [ProjectorFloorCanvas].
  */
@@ -269,28 +275,56 @@ class ProjectorDisplayController(
     }
 }
 
-/**
- * Fullscreen static artwork presentation shown on the Telpo's rear customer screen ("Pantalla HDMI").
- */
+/** Local playback on the customer display must never take audio focus from order announcements. */
 private class RearCustomerPresentation(
     activity: ComponentActivity,
     display: Display
 ) : Presentation(activity, display) {
+    private lateinit var video: VideoView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
-        val imageView = ImageView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+        val frame = FrameLayout(context).apply { setBackgroundColor(AndroidColor.BLACK) }
+        val fallback = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(AndroidColor.BLACK)
             setImageResource(R.drawable.rear_screen_komanda)
         }
-        setContentView(imageView)
+        video = VideoView(context).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setAudioFocusRequest(AudioManager.AUDIOFOCUS_NONE)
+            }
+            setOnPreparedListener { player ->
+                player.setVolume(0f, 0f)
+                player.isLooping = true
+            }
+            setOnInfoListener { _, what, _ ->
+                if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                    fallback.visibility = View.GONE
+                }
+                false
+            }
+            setOnErrorListener { _, _, _ ->
+                fallback.visibility = View.VISIBLE
+                true
+            }
+        }
+        frame.addView(video, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER
+        ))
+        frame.addView(fallback)
+        setContentView(frame)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        video.setVideoURI(Uri.parse("android.resource://${context.packageName}/${R.raw.komanda_crt_tv}"))
+        video.start()
+    }
+
+    override fun onStop() {
+        video.stopPlayback()
+        super.onStop()
     }
 }
 

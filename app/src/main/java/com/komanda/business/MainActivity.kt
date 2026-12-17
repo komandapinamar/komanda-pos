@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import com.komanda.business.core.network.SharedPreferencesSseCursorStorage
 import com.komanda.business.core.network.SseOrderEventListener
 import com.komanda.business.features.billing.BillingService
 import com.komanda.business.features.orders.OrderManager
+import com.komanda.business.features.orders.ui.OrderActionHost
 import com.komanda.business.features.orders.ui.OrdersDashboardScreen
 import com.komanda.business.features.pos.CheckoutAttemptStore
 import com.komanda.business.features.pos.PosManager
@@ -335,47 +337,53 @@ class MainActivity : ComponentActivity() {
                             ).also { activeBillingService = it }
                         }
 
-                        when (currentScreen) {
-                            Screen.ORDERS_DASHBOARD -> {
-                                OrdersDashboardScreen(
-                                    orderManager = orderMgr,
-                                    billingService = billingSvc,
-                                    tenantName = session.tenantName.ifBlank { null },
-                                    onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },
-                                    onNavigateToPrinterSettings = { currentScreen = Screen.PRINTER_SETTINGS },
-                                    onNavigateToProjectorSettings = { currentScreen = Screen.PROJECTOR_SETTINGS },
-                                    isProjectorPresenting = isProjectorPresenting,
-                                    onLogout = {
-                                        lifecycleScope.launch {
-                                            authManager.logout()
-                                        }
+                        key(orderMgr) {
+                            OrderActionHost { actions ->
+                                when (currentScreen) {
+                                    Screen.ORDERS_DASHBOARD -> {
+                                        OrdersDashboardScreen(
+                                            orderManager = orderMgr,
+                                            orderActions = actions,
+                                            tenantId = session.tenantId,
+                                            billingService = billingSvc,
+                                            tenantName = session.tenantName.ifBlank { null },
+                                            onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },
+                                            onNavigateToPrinterSettings = { currentScreen = Screen.PRINTER_SETTINGS },
+                                            onNavigateToProjectorSettings = { currentScreen = Screen.PROJECTOR_SETTINGS },
+                                            isProjectorPresenting = isProjectorPresenting,
+                                            onLogout = {
+                                                lifecycleScope.launch {
+                                                    authManager.logout()
+                                                }
+                                            }
+                                        )
                                     }
-                                )
-                            }
-                            Screen.TAKE_ORDER -> {
-                                PosScreen(
-                                    posManager = posMgr,
-                                    onOrderCreated = {
-                                        currentScreen = Screen.ORDERS_DASHBOARD
-                                        orderMgr.refreshOrders()
-                                    },
-                                    onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
-                                )
-                            }
-                            Screen.PRINTER_SETTINGS -> {
-                                PrinterSettingsScreen(
-                                    router = printerRouter,
-                                    onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
-                                )
-                            }
-                            Screen.PROJECTOR_SETTINGS -> {
-                                ProjectorSettingsScreen(
-                                    orderManager = orderMgr,
-                                    configStore = projectorConfigStore,
-                                    displayController = projectorDisplayController,
-                                    tenantName = session.tenantName.ifBlank { null },
-                                    onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
-                                )
+                                    Screen.TAKE_ORDER -> {
+                                        PosScreen(
+                                            posManager = posMgr,
+                                            onOrderCreated = {
+                                                currentScreen = Screen.ORDERS_DASHBOARD
+                                                orderMgr.refreshOrders()
+                                            },
+                                            onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                                        )
+                                    }
+                                    Screen.PRINTER_SETTINGS -> {
+                                        PrinterSettingsScreen(
+                                            router = printerRouter,
+                                            onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                                        )
+                                    }
+                                    Screen.PROJECTOR_SETTINGS -> {
+                                        ProjectorSettingsScreen(
+                                            orderManager = orderMgr,
+                                            configStore = projectorConfigStore,
+                                            displayController = projectorDisplayController,
+                                            tenantName = session.tenantName.ifBlank { null },
+                                            onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

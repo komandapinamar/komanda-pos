@@ -20,6 +20,14 @@ tablero de cocina, caja e impresión térmica ESC/POS.
 ./gradlew :app:installDebug          # con un dispositivo/emulador conectado
 ```
 
+## Pedidos y pantalla del cliente
+
+- Al revisar un pedido manual, nombre, descuento y notas están visibles antes de los productos.
+- El tablero identifica cada compra por su número. El PIN de retiro sigue disponible para la validación interna y el campo de cobro oculta los dígitos.
+- Al crear, preparar, entregar, anular, cobrar, devolver efectivo, imprimir manualmente o facturar, hay seis segundos para tocar **Deshacer**. **Confirmar ahora** evita la espera. El POS envía la acción al vencer el plazo o al confirmarla. Después del envío, este control ya no revierte la operación.
+- Cada compra tiene su propio plazo. La sesión mantiene los cambios pendientes del tablero al navegar entre pantallas. Cerrar la sesión o terminar el proceso descarta las acciones que todavía no se enviaron.
+- La pantalla trasera del Telpo reproduce en bucle y sin audio el video local `res/raw/komanda_crt_tv.mp4`. Si falla la reproducción, se muestra la imagen de marca.
+
 ## Fijar la pantalla en Android
 
 Komanda POS solicita fijarse automáticamente al abrirse, sin botón en el tablero.
