@@ -60,15 +60,11 @@ fun LoginScreen(
     isLoading: Boolean,
     errorMessage: String?,
     onLogin: (email: String, password: String) -> Unit,
-    serverUrl: String = "",
-    onServerUrlChanged: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
-    var showServerDialog by remember { mutableStateOf(false) }
-    var tempServerUrl by remember(serverUrl) { mutableStateOf(serverUrl) }
 
     Box(
         modifier = modifier
@@ -232,96 +228,6 @@ fun LoginScreen(
                     }
                 }
 
-                if (onServerUrlChanged != null && serverUrl.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    TextButton(
-                        onClick = {
-                            tempServerUrl = serverUrl
-                            showServerDialog = true
-                        }
-                    ) {
-                        Text(
-                            text = "Servidor: $serverUrl",
-                            color = Zinc400,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-
-                    if (showServerDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showServerDialog = false },
-                            containerColor = Zinc900,
-                            shape = RoundedCornerShape(24.dp),
-                            title = {
-                                Text(
-                                    text = "Servidor backend",
-                                    color = KomandaTokens.TextPrimary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(
-                                        text = "URL del servidor Komanda (ej: para Telpo físico en Wi-Fi o emulador):",
-                                        color = Zinc400,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    OutlinedTextField(
-                                        value = tempServerUrl,
-                                        onValueChange = { tempServerUrl = it },
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = KomandaTokens.SurfaceDeep,
-                                            unfocusedContainerColor = KomandaTokens.SurfaceDeep,
-                                            focusedBorderColor = KomandaTokens.AccentTertiary,
-                                            unfocusedBorderColor = Zinc700,
-                                            focusedTextColor = KomandaTokens.TextPrimary,
-                                            unfocusedTextColor = KomandaTokens.TextPrimary,
-                                            cursorColor = KomandaTokens.AccentTertiary
-                                        )
-                                    )
-                                    // Atajos de desarrollo: nunca se muestran en el build de release.
-                                    if (BuildConfig.DEBUG) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(onClick = { tempServerUrl = "http://127.0.0.1:3000" }) {
-                                                Text("127.0.0.1 (USB)", fontSize = 11.sp, color = KomandaTokens.AccentTertiary)
-                                            }
-                                            TextButton(onClick = { tempServerUrl = "http://10.0.2.2:3000" }) {
-                                                Text("10.0.2.2 (AVD)", fontSize = 11.sp, color = KomandaTokens.AccentTertiary)
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            confirmButton = {
-                                Button(
-                                    onClick = {
-                                        showServerDialog = false
-                                        val trimmed = tempServerUrl.trim().trimEnd('/')
-                                        if (trimmed.isNotBlank()) {
-                                            onServerUrlChanged(trimmed)
-                                        }
-                                    },
-                                    shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = KomandaTokens.AccentTertiary,
-                                        contentColor = KomandaTokens.AccentPrimary
-                                    )
-                                ) {
-                                    Text("Guardar", fontWeight = FontWeight.Medium)
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showServerDialog = false }) {
-                                    Text("Cancelar", color = Zinc400)
-                                }
-                            }
-                        )
-                    }
-                }
             }
         }
     }
