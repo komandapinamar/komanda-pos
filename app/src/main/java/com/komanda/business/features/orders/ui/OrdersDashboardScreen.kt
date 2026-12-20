@@ -103,13 +103,15 @@ fun OrdersDashboardScreen(
     val snapshotState by orderManager.snapshotState.collectAsState()
     val connectionState by orderManager.connectionState.collectAsState()
     val lastUpdatedAt by orderManager.lastUpdatedAt.collectAsState()
-    val transitioningOrderId by orderManager.transitioningOrderId.collectAsState()
+    val transitioningOrderIds by orderManager.transitioningOrderIds.collectAsState()
     val scope = rememberCoroutineScope()
     var orderToPrint by remember { mutableStateOf<AdminDashboardOrder?>(null) }
     var orderToCollectCash by remember { mutableStateOf<AdminDashboardOrder?>(null) }
     var orderToRefundCash by remember { mutableStateOf<AdminDashboardOrder?>(null) }
     var orderToVoidUnpaid by remember { mutableStateOf<AdminDashboardOrder?>(null) }
     var isKitchenMode by remember { mutableStateOf(false) }
+    val notice by orderManager.notice.collectAsState()
+    val pendingCount = orders.count { it.awaitingAcceptance }
     val masterAutoPrint by orderManager.masterAutoPrintEnabled.collectAsState()
     val configuredPrinters by orderManager.configuredPrinters.collectAsState()
     val kitchenOrders = remember(orders) { orders.filter { it.isInKitchenStage } }
@@ -356,6 +358,17 @@ fun OrdersDashboardScreen(
                         HorizontalDivider(color = Zinc800)
                         Spacer(modifier = Modifier.height(16.dp))
 
+                        notice?.let { message ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(message, color = Amber400, modifier = Modifier.weight(1f))
+                                TextButton(onClick = orderManager::dismissNotice) { Text("Entendido") }
+                            }
+                        }
+                        if (pendingCount > 0 && isKitchenMode) {
+                            OutlinedButton(onClick = { isKitchenMode = false }) {
+                                Text("PedidosYa · $pendingCount por responder", color = Amber400)
+                            }
+                        }
                         // Empty State or Orders List
                         if (snapshotState == SnapshotState.Error) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally,
@@ -371,7 +384,7 @@ fun OrdersDashboardScreen(
                                 productTotals = kitchenProductTotals,
                                 totalUnits = totalKitchenUnits,
                                 kitchenOrders = kitchenOrders,
-                                transitioningOrderId = transitioningOrderId,
+                                transitioningOrderIds = transitioningOrderIds,
                                 onTransitionOrder = { orderManager.transitionOrder(it) },
                                 onPrintOrder = { orderToPrint = it }
                             )
@@ -397,11 +410,14 @@ fun OrdersDashboardScreen(
                             }
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                orders.forEach { order ->
+                                orders.sortedByDescending { it.awaitingAcceptance }.forEach { order ->
                                     AdminDashboardOrderCard(
                                         order = order,
-                                        isTransitioning = transitioningOrderId == order.id,
+                                        isTransitioning = order.id in transitioningOrderIds,
                                         onTransition = { orderManager.transitionOrder(order) },
+                                        onDecision = { minutes, reason ->
+                                            orderManager.decidePedidosYa(order, minutes, reason)
+                                        },
                                         onCollectCash = {
                                             if (onCollectCash != null) {
                                                 onCollectCash(order)
@@ -481,7 +497,7 @@ fun KitchenModeSplitSection(
     productTotals: List<KitchenProductAggregate>,
     totalUnits: Int,
     kitchenOrders: List<AdminDashboardOrder>,
-    transitioningOrderId: String?,
+    transitioningOrderIds: Set<String>,
     onTransitionOrder: (AdminDashboardOrder) -> Unit,
     onPrintOrder: (AdminDashboardOrder) -> Unit
 ) {
@@ -712,7 +728,7 @@ fun KitchenModeSplitSection(
                         kitchenOrders.forEach { order ->
                             KitchenTicketCard(
                                 order = order,
-                                isTransitioning = transitioningOrderId == order.id,
+                                isTransitioning = order.id in transitioningOrderIds,
                                 onTransition = { onTransitionOrder(order) },
                                 onPrint = { onPrintOrder(order) }
                             )
@@ -738,6 +754,7 @@ fun KitchenTicketCard(
         border = BorderStroke(1.dp, KomandaTokens.BorderSubtle)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
+            PedidosYaSummary(order, kitchen = true)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -795,7 +812,7 @@ fun KitchenTicketCard(
                 ) {
                     Button(
                         onClick = onTransition,
-                        enabled = !isTransitioning,
+                        enabled = !isTransitioning && order.pedidosYa?.pendingAction == null,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = KomandaTokens.StatusReady,
                             contentColor = Color.White
@@ -935,6 +952,7 @@ fun AdminDashboardOrderCard(
     onInvoice: () -> Unit,
     onCollectCash: () -> Unit = {},
     onVoidUnpaid: () -> Unit = {},
+    onDecision: (Int?, String?) -> Unit = { _, _ -> },
     onRefundCash: () -> Unit = {}
 ) {
     val isCashPending = order.isCashPending
@@ -961,6 +979,7 @@ fun AdminDashboardOrderCard(
         border = BorderStroke(cardBorderWidth, cardBorderColor)
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
+            PedidosYaSummary(order)
             // Header Row: Pills (Compra #N + Source + Badge)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1121,7 +1140,7 @@ fun AdminDashboardOrderCard(
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
-                    if (!order.paymentStatus.isNullOrBlank()) {
+                    if (!order.isPedidosYa && !order.paymentStatus.isNullOrBlank()) {
                         Text(
                             text = "Pago: ${order.paymentStatus}",
                             fontSize = 13.sp,
@@ -1140,7 +1159,9 @@ fun AdminDashboardOrderCard(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (isCashPending) {
+                    if (order.awaitingAcceptance) {
+                        PedidosYaDecision(order, isTransitioning, onDecision)
+                    } else if (isCashPending) {
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = onCollectCash,
@@ -1179,7 +1200,7 @@ fun AdminDashboardOrderCard(
                             val btnFgColor = if (isNextReady) Color.White else KomandaTokens.AccentPrimary
                             Button(
                                 onClick = onTransition,
-                                enabled = !isTransitioning,
+                                enabled = !isTransitioning && order.pedidosYa?.pendingAction == null,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = btnBgColor,
                                     contentColor = btnFgColor
@@ -1211,7 +1232,7 @@ fun AdminDashboardOrderCard(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!order.awaitingAcceptance && order.pedidosYa?.test != true) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = onPrint,
                             shape = CircleShape,
@@ -1224,7 +1245,7 @@ fun AdminDashboardOrderCard(
                             Text("Ticket", fontSize = 12.sp, color = Zinc300)
                         }
 
-                        OutlinedButton(
+                        if (!order.isPedidosYa) OutlinedButton(
                             onClick = onInvoice,
                             shape = CircleShape,
                             border = BorderStroke(1.dp, KomandaTokens.Border),

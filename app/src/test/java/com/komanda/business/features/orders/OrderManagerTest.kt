@@ -1,5 +1,8 @@
 package com.komanda.business.features.orders
 
+import com.komanda.business.core.model.AdminDashboardOrder
+import com.komanda.business.core.model.PedidosYaInfo
+import com.squareup.moshi.Moshi
 import com.komanda.business.core.network.CollectCashRequest
 import com.komanda.business.core.network.CollectCashResponse
 import com.komanda.business.core.network.RefundCashRequest
@@ -243,6 +246,119 @@ class OrderManagerTest {
             else -> error("Unexpected API call: ${method.name}")
         }
     } as KomandaApi
+
+    @Test fun pedidosYaResponsePreservesPaymentAndHandoffDetails() {
+        val json = """
+          {"id":"id", "source":"pedidosya", "tender":"pedidosya", "paymentStatus":"pending",
+           "fulfillmentStatus":"preparing", "purchaseNumber":"123", "createdAt":"a", "updatedAt":"b",
+           "pedidosYa":{"code":"PY-123","delivery":"rider","printVia":"agent","payRestaurant":"120.00",
+           "promisedAt":"2026-12-01T18:30:00Z","unrecognized":true}}
+        """
+        val order = Moshi.Builder().build().adapter(TenantOrderResponse::class.java).fromJson(json)!!.toDashboardOrder()
+        assertFalse(order.isCashPending)
+        assertTrue(order.isInKitchenStage)
+        assertEquals("15:30", order.pedidosYa?.promisedTime)
+        assertEquals("PedidosYa", AdminDashboardOrder.sourceLabel(order.source))
+        val ticket = order.toTicketPayload().notes.orEmpty()
+        assertTrue(ticket.contains("PY-123"))
+        assertTrue(ticket.contains("120.00"))
+        assertFalse(ticket.contains("Pagado online"))
+    }
+
+    @Test fun pedidosYaAcceptanceDoesNotPrintBeforeConfirmationOrTwiceOnSseReplay() = runBlocking {
+        val info = PedidosYaInfo(code = "PY-1", delivery = "pickup")
+        val pending = order("py", "awaiting_acceptance").copy(
+            source = "pedidosya", tender = "pedidosya", paymentStatus = "paid", pedidosYa = info)
+        val current = AtomicReference(pending)
+        val captured = AtomicReference<TransitionOrderRequest>()
+        val printed = CopyOnWriteArrayList<String>()
+        val listener = stream()
+        val manager = OrderManager("tenant", apiWithCollectCash(
+            list = { Response.success(TenantOrdersListResponse(listOf(current.get()))) },
+            detail = { Response.success(current.get()) },
+            transition = { _, _, _, body ->
+                captured.set(body)
+                current.set(pending.copy(version = 2, pedidosYa = info.copy(pendingAction = "accept")))
+                Response.success(current.get())
+            }
+        ), listener, autoPrint = { printed.add(it.id); Unit })
+        manager.startListening()
+        try {
+            eventually { manager.snapshotState.value == SnapshotState.Ready }
+            val first = manager.orders.value.single()
+            assertTrue(first.awaitingAcceptance)
+            assertFalse(first.isInKitchenStage)
+            assertTrue(printed.isEmpty())
+            manager.decidePedidosYa(first, 25)
+            eventually { manager.orders.value.single().version == 2 }
+            assertEquals(25, captured.get().preparationMinutes)
+            assertEquals("preparing", captured.get().fulfillmentStatus)
+            assertTrue(printed.isEmpty())
+            current.set(pending.copy(fulfillmentStatus = "preparing", version = 3))
+            assertTrue(listener.applyEvent(TenantOrderEvent("py", "2")))
+            assertTrue(listener.applyEvent(TenantOrderEvent("py", "2")))
+            eventually { printed.size == 1 }
+            assertTrue(manager.orders.value.single().isInKitchenStage)
+            current.set(pending.copy(fulfillmentStatus = "cancelled", version = 4))
+            assertTrue(listener.applyEvent(TenantOrderEvent("py", "3")))
+            assertTrue(manager.orders.value.isEmpty())
+            assertTrue(manager.notice.value.orEmpty().contains("PY-1"))
+            assertEquals(listOf("py"), printed.toList())
+        } finally { manager.stopListening() }
+    }
+
+    @Test fun reconciliationPrintsOnlyPendingDispatchesConfirmedWhileDisconnected() = runBlocking {
+        val pending = order("pending", "awaiting_acceptance").copy(
+            source = "pedidosya", tender = "pedidosya", paymentStatus = "pending",
+            pedidosYa = PedidosYaInfo(code = "PY-4", delivery = "vendor"))
+        val old = pending.copy(id = "old", fulfillmentStatus = "preparing")
+        val agent = pending.copy(id = "agent", pedidosYa = pending.pedidosYa?.copy(printVia = "agent"))
+        val test = pending.copy(id = "test", pedidosYa = pending.pedidosYa?.copy(test = true))
+        val current = AtomicReference(listOf(pending, old, agent, test))
+        val printed = CopyOnWriteArrayList<String>()
+        val listener = stream()
+        val manager = OrderManager("tenant", apiWithCollectCash(
+            list = { Response.success(TenantOrdersListResponse(current.get())) }
+        ), listener, autoPrint = { printed.add(it.id); Unit })
+        manager.startListening()
+        try {
+            eventually { manager.snapshotState.value == SnapshotState.Ready }
+            assertTrue(printed.isEmpty())
+            val order = manager.orders.value.first { it.id == "pending" }
+            assertTrue(manager.collectCash(order, "pin") is CollectCashResult.Error)
+            assertTrue(manager.refundCash(order, "cancel") is RefundCashResult.Error)
+            current.set(current.get().map { it.copy(fulfillmentStatus = "preparing", version = 3) })
+            assertTrue(listener.reconcile())
+            assertTrue(listener.reconcile())
+            eventually { printed.size == 1 }
+            assertEquals(listOf("pending"), printed.toList())
+            assertEquals(3, manager.orders.value.count { it.isInKitchenStage && !it.isCashPending })
+            assertFalse(manager.orders.value.single { it.id == "test" }.isInKitchenStage)
+        } finally { manager.stopListening() }
+    }
+
+    @Test fun pedidosYaRejectionSendsReasonAndNeverPrints() = runBlocking {
+        val pending = order("py", "awaiting_acceptance").copy(source = "pedidosya", tender = "pedidosya",
+            pedidosYa = PedidosYaInfo(code = "PY-2", delivery = "pickup"))
+        val captured = AtomicReference<TransitionOrderRequest>()
+        val printed = CopyOnWriteArrayList<String>()
+        val manager = OrderManager("tenant", apiWithCollectCash(
+            list = { Response.success(TenantOrdersListResponse(listOf(pending))) },
+            transition = { _, _, _, body ->
+                captured.set(body)
+                Response.success(pending.copy(fulfillmentStatus = "cancelled", version = 2))
+            }
+        ), stream(), autoPrint = { printed.add(it.id); Unit })
+        manager.startListening()
+        try {
+            eventually { manager.orders.value.size == 1 }
+            manager.decidePedidosYa(manager.orders.value.single(), rejection = "TOO_BUSY")
+            eventually { manager.orders.value.isEmpty() }
+            assertEquals("cancelled", captured.get().fulfillmentStatus)
+            assertEquals("TOO_BUSY", captured.get().reason)
+            assertTrue(printed.isEmpty())
+        } finally { manager.stopListening() }
+    }
 
     @Test fun collectCashWithPinSuccessUpdatesOrderToPaid() = runBlocking {
         val capturedKey = AtomicReference<String>()

@@ -111,7 +111,8 @@ data class OrderEventDto(
 data class TransitionOrderRequest(
     val fulfillmentStatus: String,
     val pickupPin: String? = null,
-    val reason: String? = null
+    val reason: String? = null,
+    val preparationMinutes: Int? = null
 )
 
 @JsonClass(generateAdapter = true)

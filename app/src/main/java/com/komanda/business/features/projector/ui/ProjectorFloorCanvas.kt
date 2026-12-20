@@ -101,7 +101,7 @@ fun ProjectorFloorCanvas(
 
     val readyOrders = remember(orders) {
         orders.filter {
-            !it.isCashPending &&
+            !it.isPedidosYa && !it.isCashPending &&
                 it.paymentStatus == "paid" &&
                 it.status == OrderStatuses.READY
         }.take(8)
