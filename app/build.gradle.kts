@@ -4,7 +4,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.devtools.ksp)
-    alias(libs.plugins.jetbrains.kotlin.plugin.serialization)
 }
 
 // ---------------------------------------------------------------------------
@@ -48,7 +47,9 @@ val defaultBaseUrl: String = providers.gradleProperty("komanda.baseUrl").orNull
 android {
     namespace = "com.komanda.business"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
@@ -78,8 +79,9 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release")
             optimization {
-                enable = false
+                enable = true
             }
+            proguardFiles("proguard-rules.pro")
         }
     }
     compileOptions {
@@ -136,13 +138,10 @@ dependencies {
     implementation(libs.converter.moshi)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.kotlinx.serialization.core)
     implementation(libs.logging.interceptor)
-    implementation(libs.material)
-    implementation(libs.moshi.kotlin)
+    implementation(libs.moshi)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
-    implementation(libs.play.services.location)
     implementation(libs.retrofit)
     implementation(libs.escpos.thermalprinter)
     testImplementation(libs.androidx.core)
