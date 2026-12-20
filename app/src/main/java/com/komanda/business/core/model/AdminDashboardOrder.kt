@@ -9,6 +9,7 @@ import java.util.TimeZone
 typealias OrderStatus = String
 
 object OrderStatuses {
+    const val AWAITING_ACCEPTANCE = "awaiting_acceptance"
     const val APPROVED = "approved"
     const val PREPARING = "preparing"
     const val READY = "ready"
@@ -76,8 +77,14 @@ data class AdminDashboardOrder(
     val updatedAt: String,
     val version: Int? = null,
     val paymentExpiresAt: String? = null,
-    val tender: String? = null
+    val tender: String? = null,
+    val pedidosYa: PedidosYaInfo? = null
 ) {
+    val isPedidosYa: Boolean get() = source == "pedidosya"
+    val awaitingAcceptance: Boolean get() = isPedidosYa && status == OrderStatuses.AWAITING_ACCEPTANCE
+    val requiresPedidosYaDecision: Boolean
+        get() = awaitingAcceptance && pedidosYa != null && pedidosYa.pendingAction == null
+
     val isCashPending: Boolean
         get() = status != OrderStatuses.CANCELLED &&
                 status != OrderStatuses.DELIVERED &&
@@ -85,8 +92,8 @@ data class AdminDashboardOrder(
                 (tender == "cash" || source == "storefront_cash" || source == "storefront-cash")
 
     val isInKitchenStage: Boolean
-        get() = !isCashPending &&
-                paymentStatus == "paid" &&
+        get() = !isCashPending && pedidosYa?.test != true &&
+                (isPedidosYa || paymentStatus == "paid") &&
                 (status == OrderStatuses.APPROVED || status == OrderStatuses.PREPARING)
 
     fun minutesRemaining(nowMillis: Long = System.currentTimeMillis()): Long? {
@@ -120,7 +127,7 @@ data class AdminDashboardOrder(
                 name = customer.name,
                 phone = customer.phone
             ),
-            notes = notes,
+            notes = pedidosYa?.ticketNotes(paymentStatus == "paid", notes) ?: notes,
             currency = currency,
             approvedAt = approvedAt ?: createdAt,
             items = lines.map { line ->
@@ -150,6 +157,7 @@ data class AdminDashboardOrder(
 
     companion object {
         fun sourceLabel(source: String?): String {
+            if (source == "pedidosya") return "PedidosYa"
             if (source == "admin-direct" || source == "admin_direct") {
                 return "Creado por admin"
             }
@@ -164,6 +172,7 @@ data class AdminDashboardOrder(
 
         fun statusLabel(status: OrderStatus): String {
             return when (status) {
+                OrderStatuses.AWAITING_ACCEPTANCE -> "Por aceptar"
                 OrderStatuses.APPROVED, OrderStatuses.PREPARING -> "Preparando"
                 OrderStatuses.READY -> "Listo para entregar"
                 OrderStatuses.DELIVERED -> "Entregado"

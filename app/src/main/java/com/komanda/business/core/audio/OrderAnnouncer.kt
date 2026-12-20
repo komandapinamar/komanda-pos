@@ -124,6 +124,9 @@ class OrderAnnouncer(
     }
 
     fun announceOrderDelivered() = speak("Pedido entregado")
+    fun announcePedidosYaOrder() = speak("Nuevo pedido de Pedidos Ya")
+    fun announcePedidosYaCancellation() = speak("Pedido cancelado en Pedidos Ya")
+
 
     private fun speak(text: String) {
         synchronized(lock) {

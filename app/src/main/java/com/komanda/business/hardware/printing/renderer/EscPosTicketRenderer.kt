@@ -446,6 +446,7 @@ object EscPosTicketRenderer {
     }
 
     fun getStatusLabel(source: String): String {
+        if (source == "pedidosya") return "PEDIDOSYA"
         return if (source == "admin_direct" || source == "admin-direct") {
             "COBRAR EN CAJA"
         } else {

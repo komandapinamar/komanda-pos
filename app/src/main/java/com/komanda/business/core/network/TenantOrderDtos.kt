@@ -3,6 +3,7 @@ package com.komanda.business.core.network
 import com.komanda.business.core.model.AdminDashboardLine
 import com.komanda.business.core.model.AdminDashboardLineOption
 import com.komanda.business.core.model.AdminDashboardOrder
+import com.komanda.business.core.model.PedidosYaInfo
 import com.komanda.business.core.model.CustomerInfo
 import com.squareup.moshi.JsonClass
 
@@ -38,7 +39,8 @@ data class TenantOrderResponse(
     val deliveredAt: String? = null,
     val createdAt: String,
     val updatedAt: String,
-    val version: Int = 1
+    val version: Int = 1,
+    val pedidosYa: PedidosYaInfo? = null
 ) {
     fun toDashboardOrder(): AdminDashboardOrder {
         val custName = customer?.get("name")?.toString() ?: "Cliente"
@@ -71,6 +73,7 @@ data class TenantOrderResponse(
             pickupPin = pickupPin,
             paymentExpiresAt = paymentExpiresAt,
             tender = tender,
+            pedidosYa = pedidosYa,
             approvedAt = approvedAt,
             deliveredAt = deliveredAt,
             createdAt = createdAt,

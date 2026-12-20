@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,7 +40,7 @@ class OrderManager(
     private val baseUrl: String = "",
     private val autoPrint: suspend (AdminDashboardOrder) -> Unit = { order ->
         printerRouter?.handleNewOrder(order.toTicketPayload(tenantName = tenantName).copy(
-            trackingUrl = orderTrackingUrl(baseUrl, tenantId, order.id)
+            trackingUrl = if (order.isPedidosYa) null else orderTrackingUrl(baseUrl, tenantId, order.id)
         ))
     }
 ) {
@@ -59,8 +60,16 @@ class OrderManager(
     private val _lastUpdatedAt = MutableStateFlow<String?>(null)
     val lastUpdatedAt: StateFlow<String?> = _lastUpdatedAt.asStateFlow()
 
-    private val _transitioningOrderId = MutableStateFlow<String?>(null)
-    val transitioningOrderId: StateFlow<String?> = _transitioningOrderId.asStateFlow()
+    private val _transitioningOrderIds = MutableStateFlow<Set<String>>(emptySet())
+    val transitioningOrderIds = _transitioningOrderIds.asStateFlow()
+
+    private fun beginTransition(orderId: String): Boolean {
+        while (true) {
+            val current = _transitioningOrderIds.value
+            if (orderId in current) return false
+            if (_transitioningOrderIds.compareAndSet(current, current + orderId)) return true
+        }
+    }
 
     val connectionState: StateFlow<ConnectionState> = sseListener.connectionState
 
@@ -72,6 +81,11 @@ class OrderManager(
 
     // Track processed order IDs so existing orders on startup are not auto-printed
     private val seenOrderIds = mutableSetOf<String>()
+    private val announcedDispatches = mutableSetOf<String>()
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+    fun dismissNotice() { _notice.value = null }
+
     init {
         sseListener.applyEvent = { event -> refreshSingleOrder(event.orderId) }
         sseListener.reconcile = { loadSnapshot() }
@@ -133,7 +147,20 @@ class OrderManager(
                 }
             } while (cursor != null)
             val active = list.filter { it.isActive() }.distinctBy { it.id }
-            seenOrderIds.addAll(list.map { it.id })
+            // A resync may be the first confirmation of a pending dispatch. Never
+            // replay tickets for historical orders on startup or after a reconnect.
+            val pending = _orders.value.filter { it.awaitingAcceptance }.mapTo(mutableSetOf()) { it.id }
+            for (order in active) {
+                if (order.awaitingAcceptance) {
+                    announceDispatch(order)
+                } else {
+                    if (order.isPedidosYa) {
+                        announcedDispatches.add(order.id)
+                        if (order.id in pending) printAcceptedDispatch(order)
+                    }
+                    seenOrderIds.add(order.id)
+                }
+            }
             _orders.value = active.sortedByDescending { it.updatedAt }
             _lastUpdatedAt.value = currentIsoDate()
             _snapshotState.value = SnapshotState.Ready
@@ -153,14 +180,25 @@ class OrderManager(
                 val response = api.getOrder(tenantId, orderId)
                 if (response.isSuccessful && response.body() != null) {
                     val dashboardOrder = response.body()!!.toDashboardOrder()
+                    val previous = _orders.value.find { it.id == dashboardOrder.id }
+                    if ((previous?.version ?: 0) > (dashboardOrder.version ?: 0)) return true
                     val rest = _orders.value.filter { it.id != dashboardOrder.id }
                     _orders.value = (if (dashboardOrder.isActive()) listOf(dashboardOrder) + rest else rest)
                         .sortedByDescending { it.updatedAt }
                     _lastUpdatedAt.value = currentIsoDate()
                     // Only a first live event after a successful snapshot may print, and only if not pending cash
-                    if (running && _snapshotState.value == SnapshotState.Ready &&
-                        dashboardOrder.status == OrderStatuses.APPROVED && !dashboardOrder.isCashPending &&
-                        seenOrderIds.add(orderId)) onNewOrderArrived(dashboardOrder)
+                    if (running && _snapshotState.value == SnapshotState.Ready) {
+                        if (dashboardOrder.isPedidosYa) {
+                            if (dashboardOrder.status == OrderStatuses.CANCELLED && previous != null) {
+                                _notice.value = "Pedido cancelado · PedidosYa #" + (dashboardOrder.pedidosYa?.reference ?: dashboardOrder.purchaseNumber)
+                                announcer?.announcePedidosYaCancellation()
+                            } else if (dashboardOrder.isActive()) {
+                                announceDispatch(dashboardOrder)
+                                printAcceptedDispatch(dashboardOrder)
+                            }
+                        } else if (dashboardOrder.status == OrderStatuses.APPROVED && !dashboardOrder.isCashPending &&
+                            seenOrderIds.add(orderId)) onNewOrderArrived(dashboardOrder)
+                    }
                     return true
                 }
                 if (response.code() != 404) return false
@@ -176,6 +214,16 @@ class OrderManager(
         }
     }
 
+    private fun announceDispatch(order: AdminDashboardOrder) {
+        if (running && announcedDispatches.add(order.id)) announcer?.announcePedidosYaOrder()
+    }
+
+    // Both the PATCH reply and SSE may arrive first. Caller holds orderMutex.
+    private fun printAcceptedDispatch(order: AdminDashboardOrder) {
+        if (running && order.pedidosYa?.printVia == "pos" && !order.pedidosYa.test && order.status == OrderStatuses.PREPARING &&
+            seenOrderIds.add(order.id)) onNewOrderArrived(order)
+    }
+
     private fun onNewOrderArrived(order: AdminDashboardOrder) {
         scope.launch {
             runCatching { autoPrint(order) }
@@ -184,11 +232,23 @@ class OrderManager(
     }
 
     fun transitionOrder(order: AdminDashboardOrder) {
-        if (order.isCashPending) return
-        val version = order.version ?: return
-        val targetStatus = AdminDashboardOrder.nextStatus(order.status) ?: return
+        val target = AdminDashboardOrder.nextStatus(order.status) ?: return
+        submitTransition(order, target)
+    }
 
-        _transitioningOrderId.value = order.id
+    fun decidePedidosYa(order: AdminDashboardOrder, minutes: Int? = null, rejection: String? = null) {
+        if (!order.awaitingAcceptance || order.pedidosYa == null) return
+        if (minutes != null && (minutes !in 5..120 || rejection != null)) return
+        submitTransition(order, if (rejection == null) OrderStatuses.PREPARING else OrderStatuses.CANCELLED,
+            minutes, rejection)
+    }
+
+    private fun submitTransition(order: AdminDashboardOrder, targetStatus: String,
+                                 minutes: Int? = null, rejection: String? = null) {
+        if (order.isCashPending || order.pedidosYa?.pendingAction != null) return
+        if (order.isPedidosYa && order.pedidosYa == null) return
+        val version = order.version ?: return
+        if (!beginTransition(order.id)) return
 
         scope.launch {
             try {
@@ -199,15 +259,21 @@ class OrderManager(
                     version = version.toString(),
                     body = TransitionOrderRequest(
                         fulfillmentStatus = targetStatus,
-                        pickupPin = pinToSend
+                        pickupPin = pinToSend,
+                        preparationMinutes = minutes,
+                        reason = rejection
                     )
                 )
 
                 if (response.isSuccessful && response.body() != null) {
                     val updated = response.body()!!.toDashboardOrder()
                     orderMutex.withLock {
-                        _orders.value = _orders.value.mapNotNull {
-                            if (it.id != updated.id) it else updated.takeIf { it.isActive() }
+                        val current = _orders.value.find { it.id == updated.id }
+                        if (current != null && (current.version ?: 0) <= (updated.version ?: 0)) {
+                            _orders.value = _orders.value.mapNotNull {
+                                if (it.id != updated.id) it else updated.takeIf { it.isActive() }
+                            }
+                            if (updated.isPedidosYa) printAcceptedDispatch(updated)
                         }
                     }
                     _lastUpdatedAt.value = currentIsoDate()
@@ -216,12 +282,22 @@ class OrderManager(
                         announcer?.announceOrderDelivered()
                     }
                 } else {
+                    if (order.isPedidosYa) {
+                        _notice.value = if (response.code() == 409)
+                            "Revisá el estado y el stock del pedido antes de volver a intentar."
+                        else "No se pudo confirmar el cambio en PedidosYa."
+                        refreshSingleOrder(order.id)
+                    }
                     Log.e(tag, "Failed to transition order ${order.id}: ${response.code()}")
                 }
             } catch (e: Exception) {
+                if (order.isPedidosYa) {
+                    _notice.value = "Se cortó la conexión. Verificá el pedido en PedidosYa."
+                    refreshSingleOrder(order.id)
+                }
                 Log.e(tag, "Error transitioning order ${order.id}", e)
             } finally {
-                _transitioningOrderId.value = null
+                _transitioningOrderIds.update { it - order.id }
             }
         }
     }
@@ -238,7 +314,7 @@ class OrderManager(
         if (!order.isCashPending) return
         val version = order.version ?: return
 
-        _transitioningOrderId.value = order.id
+        if (!beginTransition(order.id)) return
 
         scope.launch {
             try {
@@ -266,15 +342,16 @@ class OrderManager(
             } catch (e: Exception) {
                 Log.e(tag, "Error voiding unpaid order ${order.id}", e)
             } finally {
-                _transitioningOrderId.value = null
+                _transitioningOrderIds.update { it - order.id }
             }
         }
     }
 
     suspend fun printOrderTicket(order: AdminDashboardOrder, targetPrinterId: String? = null) {
+        if (order.awaitingAcceptance || order.pedidosYa?.test == true || order.status == OrderStatuses.CANCELLED) return
         val router = printerRouter ?: return
         val payload = order.toTicketPayload(tenantName = tenantName).copy(
-            trackingUrl = orderTrackingUrl(baseUrl, tenantId, order.id)
+            trackingUrl = if (order.isPedidosYa) null else orderTrackingUrl(baseUrl, tenantId, order.id)
         )
         router.printManual(payload, targetPrinterId = targetPrinterId)
     }
@@ -284,6 +361,7 @@ class OrderManager(
         authMethod: String,
         authCode: String? = null
     ): CollectCashResult {
+        if (order.isPedidosYa) return CollectCashResult.Error("El pago se gestiona en PedidosYa.")
         return try {
             val idempotencyKey = java.util.UUID.randomUUID().toString()
             val request = CollectCashRequest(
@@ -346,6 +424,7 @@ class OrderManager(
         reason: String,
         operatorNote: String? = null
     ): RefundCashResult {
+        if (order.isPedidosYa) return RefundCashResult.Error("El pago se gestiona en PedidosYa.")
         return try {
             val idempotencyKey = java.util.UUID.randomUUID().toString()
             val request = RefundCashRequest(
@@ -436,6 +515,7 @@ sealed interface RefundCashResult {
 }
 
 private fun AdminDashboardOrder.isActive() = status in setOf(
+    OrderStatuses.AWAITING_ACCEPTANCE,
     OrderStatuses.APPROVED, OrderStatuses.PREPARING, OrderStatuses.READY
 )
 
