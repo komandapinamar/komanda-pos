@@ -7,6 +7,8 @@ import com.squareup.moshi.Moshi
 import java.security.MessageDigest
 import java.util.UUID
 
+// Moshi busca cada constante por nombre al recuperar los intentos guardados.
+@JsonClass(generateAdapter = false)
 enum class AttemptStatus {
     PENDING,
     UNKNOWN,
