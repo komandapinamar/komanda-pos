@@ -38,7 +38,13 @@ import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
-fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> Unit) {
+fun PosScreen(
+    posManager: PosManager,
+    onOrderCreated: () -> Unit,
+    onBack: () -> Unit,
+    pendingPedidosYa: Int = 0,
+    orderNotice: String? = null
+) {
     val scope = rememberCoroutineScope()
     val categories by posManager.categories.collectAsState()
     val items by posManager.items.collectAsState()
@@ -101,6 +107,25 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
                 }
                 Text(if (reviewing) "Revisar pedido" else "Nuevo pedido", color = Color.White, fontSize = 30.sp,
                     fontWeight = FontWeight.Bold)
+            }
+            if (pendingPedidosYa > 0 || orderNotice != null) {
+                // The cart lives in PosManager. Navigating to respond preserves it.
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    enabled = !submitting,
+                    onClick = onBack,
+                    border = BorderStroke(1.dp, Amber400)
+                ) {
+                    Text(
+                        listOfNotNull(
+                            orderNotice,
+                            if (pendingPedidosYa > 0) "PedidosYa · $pendingPedidosYa por responder" else null,
+                            "Ver pedidos"
+                        ).joinToString("  ·  "),
+                        color = Amber400,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
             if (reviewing) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {

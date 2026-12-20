@@ -107,7 +107,7 @@ fun OrdersDashboardScreen(
     var orderToVoidUnpaid by remember { mutableStateOf<AdminDashboardOrder?>(null) }
     var isKitchenMode by remember { mutableStateOf(false) }
     val notice by orderManager.notice.collectAsState()
-    val pendingCount = orders.count { it.awaitingAcceptance }
+    val pendingCount = orders.count { it.requiresPedidosYaDecision }
     val masterAutoPrint by orderManager.masterAutoPrintEnabled.collectAsState()
     val configuredPrinters by orderManager.configuredPrinters.collectAsState()
     val kitchenOrders = remember(orders) { orders.filter { it.isInKitchenStage } }

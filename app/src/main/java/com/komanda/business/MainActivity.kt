@@ -331,8 +331,12 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             Screen.TAKE_ORDER -> {
+                                val activeOrders by orderMgr.orders.collectAsStateWithLifecycle()
+                                val orderNotice by orderMgr.notice.collectAsStateWithLifecycle()
                                 PosScreen(
                                     posManager = posMgr,
+                                    pendingPedidosYa = activeOrders.count { it.requiresPedidosYaDecision },
+                                    orderNotice = orderNotice,
                                     onOrderCreated = {
                                         currentScreen = Screen.ORDERS_DASHBOARD
                                         orderMgr.refreshOrders()

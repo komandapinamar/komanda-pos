@@ -82,6 +82,8 @@ data class AdminDashboardOrder(
 ) {
     val isPedidosYa: Boolean get() = source == "pedidosya"
     val awaitingAcceptance: Boolean get() = isPedidosYa && status == OrderStatuses.AWAITING_ACCEPTANCE
+    val requiresPedidosYaDecision: Boolean
+        get() = awaitingAcceptance && pedidosYa != null && pedidosYa.pendingAction == null
 
     val isCashPending: Boolean
         get() = status != OrderStatuses.CANCELLED &&

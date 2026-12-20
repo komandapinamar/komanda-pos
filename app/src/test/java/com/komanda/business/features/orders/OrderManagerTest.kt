@@ -287,10 +287,12 @@ class OrderManagerTest {
             eventually { manager.snapshotState.value == SnapshotState.Ready }
             val first = manager.orders.value.single()
             assertTrue(first.awaitingAcceptance)
+            assertTrue(first.requiresPedidosYaDecision)
             assertFalse(first.isInKitchenStage)
             assertTrue(printed.isEmpty())
             manager.decidePedidosYa(first, 25)
             eventually { manager.orders.value.single().version == 2 }
+            assertFalse(manager.orders.value.single().requiresPedidosYaDecision)
             assertEquals(25, captured.get().preparationMinutes)
             assertEquals("preparing", captured.get().fulfillmentStatus)
             assertTrue(printed.isEmpty())
