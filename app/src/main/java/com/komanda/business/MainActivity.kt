@@ -50,9 +50,6 @@ import com.komanda.business.features.orders.ui.OrdersDashboardScreen
 import com.komanda.business.features.pos.CheckoutAttemptStore
 import com.komanda.business.features.pos.PosManager
 import com.komanda.business.features.pos.ui.PosScreen
-import com.komanda.business.features.projector.ProjectorConfigStore
-import com.komanda.business.features.projector.ProjectorDisplayController
-import com.komanda.business.features.projector.ui.ProjectorSettingsScreen
 import com.komanda.business.features.settings.ui.PrinterSettingsScreen
 import com.komanda.business.hardware.printing.PrinterRouter
 import com.komanda.business.hardware.printing.drivers.UsbEscPosDriver
@@ -64,8 +61,9 @@ import kotlinx.coroutines.launch
 enum class Screen {
     ORDERS_DASHBOARD,
     TAKE_ORDER,
+    BACKOFFICE_LOGIN,
+    BACKOFFICE,
     PRINTER_SETTINGS,
-    PROJECTOR_SETTINGS
 }
 
 class MainActivity : ComponentActivity() {
@@ -81,8 +79,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var usbDriver: UsbEscPosDriver
     private lateinit var authManager: AuthManager
     private lateinit var api: KomandaApi
-    private lateinit var projectorConfigStore: ProjectorConfigStore
-    private lateinit var projectorDisplayController: ProjectorDisplayController
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -169,11 +165,6 @@ class MainActivity : ComponentActivity() {
         // Request USB permission on startup if a USB printer is connected
         usbDriver.requestPermission()
 
-        // 2b. Floor Projector & 3D Homography Mapping Subsystem (DUB2800 / DUB3800)
-        projectorConfigStore = ProjectorConfigStore(this)
-        projectorDisplayController = ProjectorDisplayController(this, projectorConfigStore)
-        projectorDisplayController.start()
-
         // 3. Network API configured with dynamic bearer token provider
         api = createSessionApi(currentBaseUrl)
 
@@ -192,7 +183,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             KomandaTheme {
                 val authState by authManager.authState.collectAsStateWithLifecycle()
-                var currentScreen by remember { mutableStateOf(Screen.ORDERS_DASHBOARD) }
 
                 when (val state = authState) {
                     is AuthState.Initializing -> {
@@ -215,8 +205,6 @@ class MainActivity : ComponentActivity() {
                         LoginScreen(
                             isLoading = state is AuthState.Loading,
                             errorMessage = (state as? AuthState.Error)?.message,
-                            serverUrl = currentBaseUrl,
-                            onServerUrlChanged = { updateServerUrl(it) },
                             onLogin = { email, password ->
                                 lifecycleScope.launch {
                                     authManager.login(email, password)
@@ -265,6 +253,10 @@ class MainActivity : ComponentActivity() {
                     }
                     is AuthState.Authenticated -> {
                         val session = state.session
+                        var currentScreen by remember(session.token, session.tenantId) { mutableStateOf(Screen.ORDERS_DASHBOARD) }
+                        androidx.activity.compose.BackHandler(currentScreen != Screen.ORDERS_DASHBOARD) {
+                            currentScreen = if (currentScreen == Screen.PRINTER_SETTINGS) Screen.BACKOFFICE else Screen.ORDERS_DASHBOARD
+                        }
 
                         val orderMgr = remember(session.tenantId, session.token, currentBaseUrl) {
                             val sseListener = SseOrderEventListener(
@@ -288,15 +280,10 @@ class MainActivity : ComponentActivity() {
                         }
 
                         DisposableEffect(orderMgr, session.tenantName) {
-                            projectorDisplayController.bindOrderManager(
-                                orderManager = orderMgr,
-                                tenantName = session.tenantName.ifBlank { null }
-                            )
                             val observer = LifecycleEventObserver { _, event ->
                                 when (event) {
                                     Lifecycle.Event.ON_START -> {
                                         orderMgr.startListening()
-                                        projectorDisplayController.refreshDisplays()
                                     }
                                     Lifecycle.Event.ON_STOP -> orderMgr.stopListening()
                                     else -> Unit
@@ -307,11 +294,9 @@ class MainActivity : ComponentActivity() {
                             onDispose {
                                 lifecycle.removeObserver(observer)
                                 orderMgr.stopListening()
-                                projectorDisplayController.bindOrderManager(null, null)
                             }
                         }
 
-                        val isProjectorPresenting by projectorDisplayController.isPresentingExternal.collectAsStateWithLifecycle()
 
                         val attemptStore = remember { CheckoutAttemptStore(this@MainActivity) }
 
@@ -342,14 +327,7 @@ class MainActivity : ComponentActivity() {
                                     billingService = billingSvc,
                                     tenantName = session.tenantName.ifBlank { null },
                                     onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },
-                                    onNavigateToPrinterSettings = { currentScreen = Screen.PRINTER_SETTINGS },
-                                    onNavigateToProjectorSettings = { currentScreen = Screen.PROJECTOR_SETTINGS },
-                                    isProjectorPresenting = isProjectorPresenting,
-                                    onLogout = {
-                                        lifecycleScope.launch {
-                                            authManager.logout()
-                                        }
-                                    }
+                                    onOpenBackoffice = { currentScreen = Screen.BACKOFFICE_LOGIN }
                                 )
                             }
                             Screen.TAKE_ORDER -> {
@@ -362,19 +340,26 @@ class MainActivity : ComponentActivity() {
                                     onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
                                 )
                             }
+                            Screen.BACKOFFICE_LOGIN -> StaffGate(
+                                verify = { email, password ->
+                                    api.verifyStaff(session.tenantId, com.komanda.business.core.network.MobileLoginRequest(email, password))
+                                        .body()?.authorized == true
+                                },
+                                onVerified = { currentScreen = Screen.BACKOFFICE },
+                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                            )
+                            Screen.BACKOFFICE -> Backoffice(
+                                tenant = session.tenantName,
+                                server = currentBaseUrl,
+                                onServerChange = { url -> lifecycleScope.launch { authManager.logout(); updateServerUrl(url) } },
+                                onPrinters = { currentScreen = Screen.PRINTER_SETTINGS },
+                                onLogout = { lifecycleScope.launch { authManager.logout() } },
+                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                            )
                             Screen.PRINTER_SETTINGS -> {
                                 PrinterSettingsScreen(
                                     router = printerRouter,
-                                    onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
-                                )
-                            }
-                            Screen.PROJECTOR_SETTINGS -> {
-                                ProjectorSettingsScreen(
-                                    orderManager = orderMgr,
-                                    configStore = projectorConfigStore,
-                                    displayController = projectorDisplayController,
-                                    tenantName = session.tenantName.ifBlank { null },
-                                    onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                                    onBack = { currentScreen = Screen.BACKOFFICE }
                                 )
                             }
                         }
@@ -427,7 +412,6 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         announcer.shutdown()
-        projectorDisplayController.stop()
         activeOrderManager?.stopListening()
         try {
             unregisterReceiver(usbReceiver)

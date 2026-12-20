@@ -20,11 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -92,11 +91,8 @@ fun OrdersDashboardScreen(
     orderManager: OrderManager,
     billingService: BillingService? = null,
     onNavigateToPos: () -> Unit,
-    onNavigateToPrinterSettings: (() -> Unit)? = null,
-    onNavigateToProjectorSettings: (() -> Unit)? = null,
-    isProjectorPresenting: Boolean = false,
+    onOpenBackoffice: (() -> Unit)? = null,
     tenantName: String? = null,
-    onLogout: (() -> Unit)? = null,
     onCollectCash: ((AdminDashboardOrder) -> Unit)? = null
 ) {
     val orders by orderManager.orders.collectAsState()
@@ -190,43 +186,14 @@ fun OrdersDashboardScreen(
                             )
                         }
 
-                        if (onNavigateToProjectorSettings != null) {
-                            OutlinedButton(
-                                onClick = onNavigateToProjectorSettings,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (isProjectorPresenting) KomandaTokens.StatusReadyBg else KomandaTokens.SurfacePill,
-                                    contentColor = if (isProjectorPresenting) Color(0xFF6EE7B7) else Zinc300
-                                ),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isProjectorPresenting) KomandaTokens.StatusReady.copy(alpha = 0.45f) else KomandaTokens.Border
-                                ),
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Cast,
-                                    contentDescription = "Proyector de Piso",
-                                    tint = if (isProjectorPresenting) Color(0xFF6EE7B7) else Zinc300,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isProjectorPresenting) "Proyector Activo" else "Proyector",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-
-                        if (onNavigateToPrinterSettings != null) {
+                        if (onOpenBackoffice != null) {
                             IconButton(
-                                onClick = onNavigateToPrinterSettings,
+                                onClick = onOpenBackoffice,
                                 modifier = Modifier
                                     .background(KomandaTokens.SurfacePill, CircleShape)
                                     .border(1.dp, KomandaTokens.Border, CircleShape)
                             ) {
-                                Icon(Icons.Default.Settings, contentDescription = "Configurar Impresoras", tint = Zinc300)
+                                Icon(Icons.Default.Lock, contentDescription = "Abrir backoffice", tint = Zinc300)
                             }
                         }
 
@@ -239,24 +206,6 @@ fun OrdersDashboardScreen(
                             Icon(Icons.Default.Refresh, contentDescription = "Refrescar", tint = Zinc300)
                         }
 
-                        if (onLogout != null) {
-                            OutlinedButton(
-                                onClick = onLogout,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = KomandaTokens.SurfacePill,
-                                    contentColor = Zinc300
-                                ),
-                                border = BorderStroke(1.dp, KomandaTokens.Border),
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    text = "Salir",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
 
                         Button(
                             onClick = onNavigateToPos,
