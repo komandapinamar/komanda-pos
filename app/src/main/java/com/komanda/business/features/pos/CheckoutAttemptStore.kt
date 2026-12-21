@@ -2,17 +2,20 @@ package com.komanda.business.features.pos
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.security.MessageDigest
 import java.util.UUID
 
+// Moshi busca cada constante por nombre al recuperar los intentos guardados.
+@JsonClass(generateAdapter = false)
 enum class AttemptStatus {
     PENDING,
     UNKNOWN,
     CONFIRMED
 }
 
+@JsonClass(generateAdapter = true)
 data class CheckoutAttempt(
     val idempotencyKey: String,
     val cartHash: String,
@@ -27,7 +30,7 @@ class CheckoutAttemptStore(
 ) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-    private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
+    private val moshi = Moshi.Builder().build()
     private val adapter = moshi.adapter(CheckoutAttempt::class.java)
 
     fun getOrStartAttempt(tenantId: String, cartHash: String): CheckoutAttempt {

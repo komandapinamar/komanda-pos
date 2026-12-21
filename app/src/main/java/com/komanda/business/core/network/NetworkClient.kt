@@ -1,5 +1,6 @@
 package com.komanda.business.core.network
 
+import com.komanda.business.BuildConfig
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import okhttp3.Interceptor
@@ -58,9 +59,14 @@ object NetworkClient {
         tokenProvider: TokenProvider = TokenProvider { null },
         onInvalidSession: (String) -> Unit = {}
     ): OkHttpClient {
-        return OkHttpClient.Builder()
+        val builder = OkHttpClient.Builder()
             .addInterceptor(createAuthInterceptor(onInvalidSession, tokenProvider))
-            .addInterceptor(createLoggingInterceptor())
+        // Solo instrumentar trafico HTTP en builds de debug: en release no se
+        // registran requests en logcat (metodo, URL y tamano de respuesta).
+        if (BuildConfig.DEBUG) {
+            builder.addInterceptor(createLoggingInterceptor())
+        }
+        return builder
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
