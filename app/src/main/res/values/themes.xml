@@ -1,4 +1,4 @@
 <resources>
 
-    <style name="Theme.Komandabusiness" parent="android:Theme.Material.Light" />
+    <style name="Theme.Komandabusiness" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>
