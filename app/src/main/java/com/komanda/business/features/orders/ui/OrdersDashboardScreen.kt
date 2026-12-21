@@ -23,7 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -91,9 +91,8 @@ fun OrdersDashboardScreen(
     orderManager: OrderManager,
     billingService: BillingService? = null,
     onNavigateToPos: () -> Unit,
-    onNavigateToPrinterSettings: (() -> Unit)? = null,
+    onOpenBackoffice: (() -> Unit)? = null,
     tenantName: String? = null,
-    onLogout: (() -> Unit)? = null,
     onCollectCash: ((AdminDashboardOrder) -> Unit)? = null
 ) {
     val orders by orderManager.orders.collectAsState()
@@ -185,14 +184,14 @@ fun OrdersDashboardScreen(
                             )
                         }
 
-                        if (onNavigateToPrinterSettings != null) {
+                        if (onOpenBackoffice != null) {
                             IconButton(
-                                onClick = onNavigateToPrinterSettings,
+                                onClick = onOpenBackoffice,
                                 modifier = Modifier
                                     .background(KomandaTokens.SurfacePill, CircleShape)
                                     .border(1.dp, KomandaTokens.Border, CircleShape)
                             ) {
-                                Icon(Icons.Default.Settings, contentDescription = "Configurar Impresoras", tint = Zinc300)
+                                Icon(Icons.Default.Lock, contentDescription = "Abrir backoffice", tint = Zinc300)
                             }
                         }
 
@@ -205,24 +204,6 @@ fun OrdersDashboardScreen(
                             Icon(Icons.Default.Refresh, contentDescription = "Refrescar", tint = Zinc300)
                         }
 
-                        if (onLogout != null) {
-                            OutlinedButton(
-                                onClick = onLogout,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = KomandaTokens.SurfacePill,
-                                    contentColor = Zinc300
-                                ),
-                                border = BorderStroke(1.dp, KomandaTokens.Border),
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    text = "Salir",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
 
                         Button(
                             onClick = onNavigateToPos,
@@ -390,12 +371,6 @@ fun OrdersDashboardScreen(
                                                 }
                                             }
                                         },
-                                        onCall = {
-                                            orderManager.announceOrderReady(
-                                                purchaseNumber = order.purchaseNumber,
-                                                clientName = order.customer.name
-                                            )
-                                        }
                                     )
                                 }
                             }
@@ -907,7 +882,6 @@ fun AdminDashboardOrderCard(
     onTransition: () -> Unit,
     onPrint: () -> Unit,
     onInvoice: () -> Unit,
-    onCall: () -> Unit = {},
     onCollectCash: () -> Unit = {},
     onVoidUnpaid: () -> Unit = {},
     onRefundCash: () -> Unit = {}
@@ -1211,16 +1185,6 @@ fun AdminDashboardOrderCard(
                             Text("AFIP", fontSize = 12.sp, color = Zinc300)
                         }
 
-                        OutlinedButton(
-                            onClick = onCall,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, KomandaTokens.Border),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("VOZ", fontSize = 12.sp, color = Zinc300)
-                        }
                     }
                 }
             }

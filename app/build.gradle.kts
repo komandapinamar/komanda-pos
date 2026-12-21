@@ -81,6 +81,12 @@ android {
                 enable = false
             }
         }
+        create("pi") {
+            initWith(getByName("release"))
+            signingConfig = null // Se firma fuera de Gradle, en el entorno raspberry-pi.
+            matchingFallbacks += "release"
+            versionNameSuffix = "-pi." + providers.gradleProperty("piCommit").getOrElse("local").take(8)
+        }
     }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
@@ -93,6 +99,18 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("pi")) {
+        it.minSdk = 31
+        it.hostTests.getValue(com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE).enable = true
+    }
+    onVariants(selector().withBuildType("pi")) { variant ->
+        val build = providers.gradleProperty("piBuild").getOrElse("0").toInt()
+        require(build in 0..1_000_000_000)
+        variant.outputs.forEach { it.versionCode.set(1_000_000 + build) }
     }
 }
 

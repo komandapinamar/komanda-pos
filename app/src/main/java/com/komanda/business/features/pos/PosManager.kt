@@ -74,6 +74,10 @@ class PosManager(
         }
     }
 
+    fun addUnit(itemId: String) = handleQuantityChange(itemId, (_quantities.value[itemId] ?: 0) + 1)
+
+    fun removeUnit(itemId: String) = handleQuantityChange(itemId, (_quantities.value[itemId] ?: 0) - 1)
+
     fun handleQuantityChange(itemId: String, value: Int) {
         val next = _quantities.value.toMutableMap()
         if (value <= 0) {

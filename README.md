@@ -20,6 +20,41 @@ tablero de cocina, caja e impresión térmica ESC/POS.
 ./gradlew :app:installDebug          # con un dispositivo/emulador conectado
 ```
 
+## Raspberry Pi
+
+La [edición para Raspberry Pi](https://github.com/komandapinamar/komanda-pos/releases/download/raspberry-pi/KomandaPOS-Pi.apk)
+se actualiza desde GitHub con conexión a internet. Requiere Android 12 o posterior.
+Está firmada para actualizar la instalación original de la Pi de Komanda y las versiones
+posteriores de este canal. La edición de Google Play tiene otra firma.
+
+1. Cuando no haya ventas en curso, desfijá la pantalla si hace falta. Abrí el APK en
+   Android desde el navegador o un pendrive y elegí **Actualizar**. Si Android rechaza la
+   firma, conservá la instalación y comprobá a qué canal pertenece. No borres los datos.
+2. Abrí Komanda POS, tocá **Abrir ajustes**, activá **Permitir desde esta fuente** para
+   **Komanda POS** y volvé. Si lo postergaste, el permiso está en Ajustes → Aplicaciones →
+   Acceso especial → Instalar aplicaciones desconocidas. El permiso del navegador o
+   del explorador de archivos se puede revocar después de la primera instalación.
+3. Comprobá la versión y el estado en el inicio de sesión o el backoffice. Si Android
+   pregunta qué app usar para el inicio, elegí **Komanda POS** y **Siempre**.
+
+Con el POS en primer plano, la app consulta el canal al abrirse y cada 15 minutos.
+Para instalar espera tres minutos sin interacción en el inicio de sesión o en el
+tablero sin pedidos activos, transiciones ni carrito. Verifica la descarga y vuelve a
+comprobar el uso del POS antes de actualizarlo. Android reinicia la app al reemplazarla
+y puede pedir confirmación según las políticas del dispositivo. Si falla la red,
+se conserva la versión instalada y se reintenta automáticamente.
+
+Cada push a `main` ejecuta [las pruebas y la publicación](https://github.com/komandapinamar/komanda-pos/actions/workflows/raspberry-pi.yml).
+La variante `pi` usa `versionCode = 1000000 + GITHUB_RUN_NUMBER` y muestra el commit en
+`versionName`. La [publicación raspberry-pi](https://github.com/komandapinamar/komanda-pos/releases/tag/raspberry-pi)
+mantiene un enlace estable. El commit vigente figura en las notas y en `update.properties`.
+Para distribuir una corrección, hacé un nuevo commit en `main` o ejecutá el flujo manualmente.
+Para revertir un cambio, revertí el commit en `main` y dejá que se publique con un número mayor.
+
+El entorno de GitHub `raspberry-pi` limita la firma a `main` y contiene `PI_KEYSTORE_BASE64`,
+`PI_STORE_PASSWORD` y `PI_LINEAGE_BASE64` (prueba de rotación de firma). Conservá una
+copia privada de esos archivos. El flujo de Play y las variantes normales siguen separados.
+
 ## Fijar la pantalla en Android
 
 Komanda POS solicita fijarse automáticamente al abrirse, sin botón en el tablero.

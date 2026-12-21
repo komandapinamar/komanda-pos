@@ -10,6 +10,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,10 +48,13 @@ import com.komanda.business.core.network.SharedPreferencesSseCursorStorage
 import com.komanda.business.core.network.SseOrderEventListener
 import com.komanda.business.features.billing.BillingService
 import com.komanda.business.features.orders.OrderManager
+import com.komanda.business.features.orders.SnapshotState
 import com.komanda.business.features.orders.ui.OrdersDashboardScreen
 import com.komanda.business.features.pos.CheckoutAttemptStore
 import com.komanda.business.features.pos.PosManager
+import com.komanda.business.features.pos.ui.CustomerDisplayController
 import com.komanda.business.features.pos.ui.PosScreen
+import com.komanda.business.features.pos.ui.observeCustomerCart
 import com.komanda.business.features.settings.ui.PrinterSettingsScreen
 import com.komanda.business.hardware.printing.PrinterRouter
 import com.komanda.business.hardware.printing.drivers.UsbEscPosDriver
@@ -61,6 +66,8 @@ import kotlinx.coroutines.launch
 enum class Screen {
     ORDERS_DASHBOARD,
     TAKE_ORDER,
+    BACKOFFICE_LOGIN,
+    BACKOFFICE,
     PRINTER_SETTINGS,
 }
 
@@ -71,6 +78,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private var screenPinRequested = false
+    private var dashboardVisible = false
+    private var lastInteraction = SystemClock.elapsedRealtime()
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lastInteraction = SystemClock.elapsedRealtime()
+    }
+
+    private fun readyForUpdate(): Boolean {
+        if (!hasWindowFocus() || SystemClock.elapsedRealtime() - lastInteraction < 180_000L) return false
+        return when (authManager.authState.value) {
+            AuthState.LoggedOut -> true
+            is AuthState.Authenticated -> {
+                val orders = activeOrderManager ?: return false
+                val cart = activePosManager ?: return false
+                dashboardVisible && orders.snapshotState.value == SnapshotState.Ready &&
+                    orders.orders.value.isEmpty() && orders.transitioningOrderId.value == null &&
+                    !cart.submitting.value && cart.selectedCount == 0 && cart.customerName.value.isBlank() &&
+                    cart.notes.value.isBlank() && cart.discountCode.value.isBlank()
+            }
+            else -> false
+        }
+    }
 
     private lateinit var announcer: OrderAnnouncer
     private lateinit var printerRouter: PrinterRouter
@@ -177,11 +207,14 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             authManager.initialize()
         }
+        (application as? PosUpdates)?.start(this, ::readyForUpdate)
+
+        val customerDisplay = CustomerDisplayController(this)
+        lifecycle.addObserver(customerDisplay)
 
         setContent {
             KomandaTheme {
                 val authState by authManager.authState.collectAsStateWithLifecycle()
-                var currentScreen by remember { mutableStateOf(Screen.ORDERS_DASHBOARD) }
 
                 when (val state = authState) {
                     is AuthState.Initializing -> {
@@ -204,8 +237,6 @@ class MainActivity : ComponentActivity() {
                         LoginScreen(
                             isLoading = state is AuthState.Loading,
                             errorMessage = (state as? AuthState.Error)?.message,
-                            serverUrl = currentBaseUrl,
-                            onServerUrlChanged = { updateServerUrl(it) },
                             onLogin = { email, password ->
                                 lifecycleScope.launch {
                                     authManager.login(email, password)
@@ -254,6 +285,10 @@ class MainActivity : ComponentActivity() {
                     }
                     is AuthState.Authenticated -> {
                         val session = state.session
+                        var currentScreen by remember(session.token, session.tenantId) { mutableStateOf(Screen.ORDERS_DASHBOARD) }
+                        androidx.activity.compose.BackHandler(currentScreen != Screen.ORDERS_DASHBOARD) {
+                            currentScreen = if (currentScreen == Screen.PRINTER_SETTINGS) Screen.BACKOFFICE else Screen.ORDERS_DASHBOARD
+                        }
 
                         val orderMgr = remember(session.tenantId, session.token, currentBaseUrl) {
                             val sseListener = SseOrderEventListener(
@@ -319,20 +354,22 @@ class MainActivity : ComponentActivity() {
 
                         when (currentScreen) {
                             Screen.ORDERS_DASHBOARD -> {
+                                DisposableEffect(Unit) {
+                                    dashboardVisible = true
+                                    onDispose { dashboardVisible = false }
+                                }
                                 OrdersDashboardScreen(
                                     orderManager = orderMgr,
                                     billingService = billingSvc,
                                     tenantName = session.tenantName.ifBlank { null },
                                     onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },
-                                    onNavigateToPrinterSettings = { currentScreen = Screen.PRINTER_SETTINGS },
-                                    onLogout = {
-                                        lifecycleScope.launch {
-                                            authManager.logout()
-                                        }
-                                    }
+                                    onOpenBackoffice = { currentScreen = Screen.BACKOFFICE_LOGIN }
                                 )
                             }
                             Screen.TAKE_ORDER -> {
+                                LaunchedEffect(posMgr) {
+                                    observeCustomerCart(posMgr.items, posMgr.quantities, customerDisplay::update)
+                                }
                                 PosScreen(
                                     posManager = posMgr,
                                     onOrderCreated = {
@@ -342,10 +379,26 @@ class MainActivity : ComponentActivity() {
                                     onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
                                 )
                             }
+                            Screen.BACKOFFICE_LOGIN -> StaffGate(
+                                verify = { email, password ->
+                                    api.verifyStaff(session.tenantId, com.komanda.business.core.network.MobileLoginRequest(email, password))
+                                        .body()?.authorized == true
+                                },
+                                onVerified = { currentScreen = Screen.BACKOFFICE },
+                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                            )
+                            Screen.BACKOFFICE -> Backoffice(
+                                tenant = session.tenantName,
+                                server = currentBaseUrl,
+                                onServerChange = { url -> lifecycleScope.launch { authManager.logout(); updateServerUrl(url) } },
+                                onPrinters = { currentScreen = Screen.PRINTER_SETTINGS },
+                                onLogout = { lifecycleScope.launch { authManager.logout() } },
+                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                            )
                             Screen.PRINTER_SETTINGS -> {
                                 PrinterSettingsScreen(
                                     router = printerRouter,
-                                    onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                                    onBack = { currentScreen = Screen.BACKOFFICE }
                                 )
                             }
                         }
@@ -357,6 +410,8 @@ class MainActivity : ComponentActivity() {
 
     private fun requestScreenPinOnce() {
         if (screenPinRequested || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
+        // Permitir que el operador abra Ajustes durante la activación inicial de la Pi.
+        if (application is PosUpdates && Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) return
 
         // No insistir si el operador cancela el aviso o desfija el POS manualmente.
         screenPinRequested = true

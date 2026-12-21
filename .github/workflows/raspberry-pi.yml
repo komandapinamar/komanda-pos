@@ -1,0 +1,110 @@
+name: Komanda POS para Raspberry Pi
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'komandapinamar/komanda-pos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verificar el SDK de la imagen de Android
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+      - name: Probar y compilar sin claves
+        run: |
+          ./gradlew --no-daemon --max-workers=3 -Dorg.gradle.java.home="$JAVA_HOME_17_X64" \
+            -PpiBuild="$GITHUB_RUN_NUMBER" -PpiCommit="$GITHUB_SHA" \
+            :app:testPiUnitTest :app:assemblePi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-unsigned
+          path: app/build/outputs/apk/pi/app-pi-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: raspberry-pi
+    concurrency:
+      group: raspberry-pi-publication
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # El entorno de firma no ejecuta Gradle ni descarga el código fuente del proyecto.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-unsigned
+      - name: Firmar con la clave de la Pi y comprobar la actualización
+        env:
+          PI_KEYSTORE_BASE64: ${{ secrets.PI_KEYSTORE_BASE64 }}
+          PI_STORE_PASSWORD: ${{ secrets.PI_STORE_PASSWORD }}
+          PI_LINEAGE_BASE64: ${{ secrets.PI_LINEAGE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key.p12" "$dir/lineage"' EXIT
+          printf %s "$PI_KEYSTORE_BASE64" | base64 -d > "$dir/key.p12"
+          printf %s "$PI_LINEAGE_BASE64" | base64 -d > "$dir/lineage"
+          apk=KomandaPOS-Pi.apk
+          "$tools/apksigner" sign --ks "$dir/key.p12" --ks-pass env:PI_STORE_PASSWORD \
+            --lineage "$dir/lineage" --rotation-min-sdk-version 28 \
+            --v1-signing-enabled false --v2-signing-enabled false --v4-signing-enabled false \
+            --out "$apk" app-pi-unsigned.apk
+          "$tools/apksigner" verify --print-certs "$apk" > "$dir/certs"
+          grep -Fq 'certificate SHA-256 digest: 2c657bcdfd309c67ec707c7ebc5e1cc54b6ddf6fd065efa7b4537566a3fa2131' "$dir/certs"
+          "$tools/apksigner" lineage --in "$apk" --print-certs --verbose > "$dir/lineage-info"
+          sed '/^Signer #2 /,$d' "$dir/lineage-info" > "$dir/original"
+          grep -Fq 'certificate SHA-256 digest: d3b0c4326163c609d05216bbdc6551ed107de744c80393088d898f2b75e606fe' "$dir/original"
+          # AndroidX vuelve a declarar DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION al actualizar.
+          grep -Eq '^Has installed data capability *: true$' "$dir/original"
+          grep -Eq '^Has permission capability *: true$' "$dir/original"
+          code=$((1000000 + GITHUB_RUN_NUMBER))
+          "$tools/aapt" dump badging "$apk" > "$dir/badging"
+          grep -Fq "package: name='com.komanda.pos' versionCode='$code'" "$dir/badging"
+          grep -Fq -- "-pi.${GITHUB_SHA:0:8}'" "$dir/badging"
+          grep -Fq "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" "$dir/badging"
+          printf 'versionCode=%s\ncommit=%s\nsha256=%s\n' "$code" "$GITHUB_SHA" \
+            "$(sha256sum "$apk" | cut -d' ' -f1)" > update.properties
+      - name: Publicar únicamente si main sigue en este commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Ya hay otro commit en main. Se omite esta publicación."
+            exit 0
+          fi
+          tag=raspberry-pi
+          notes="Edición para Raspberry Pi con Android 12 o posterior. Commit [${GITHUB_SHA:0:8}](https://github.com/$GH_REPO/commit/$GITHUB_SHA). [Instalación y actualizaciones](https://github.com/$GH_REPO/blob/main/README.md#raspberry-pi)."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" -p update.properties -D "$RUNNER_TEMP"
+            previous=$(sed -n 's/^versionCode=//p' "$RUNNER_TEMP/update.properties")
+            [[ "$previous" =~ ^[0-9]+$ ]]
+            if (( previous >= 1000000 + GITHUB_RUN_NUMBER )); then exit 0; fi
+            gh release upload "$tag" KomandaPOS-Pi.apk --clobber
+            gh release upload "$tag" update.properties --clobber
+            gh release edit "$tag" --notes "$notes"
+          else
+            gh release create "$tag" KomandaPOS-Pi.apk update.properties --target "$GITHUB_SHA" \
+              --title "Komanda POS · Raspberry Pi" --notes "$notes" --prerelease --latest=false
+          fi

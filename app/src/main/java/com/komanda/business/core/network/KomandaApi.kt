@@ -10,7 +10,16 @@ import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
+@com.squareup.moshi.JsonClass(generateAdapter = true)
+data class StaffVerification(val authorized: Boolean)
+
 interface KomandaApi {
+    @POST("/api/v1/tenants/{tenantId}/auth/verify-staff")
+    suspend fun verifyStaff(
+        @Path("tenantId") tenantId: String,
+        @Body credentials: MobileLoginRequest
+    ): Response<StaffVerification>
+
 
     @Headers("Content-Type: application/json")
     @POST("/api/v1/auth/mobile/sessions")
