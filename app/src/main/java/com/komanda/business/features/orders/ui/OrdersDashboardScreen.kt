@@ -1,21 +1,28 @@
 package com.komanda.business.features.orders.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -89,6 +96,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun OrdersDashboardScreen(
     orderManager: OrderManager,
+    kitchenMode: Boolean,
+    onKitchenModeChange: (Boolean) -> Unit,
     billingService: BillingService? = null,
     onNavigateToPos: () -> Unit,
     onOpenBackoffice: (() -> Unit)? = null,
@@ -97,20 +106,48 @@ fun OrdersDashboardScreen(
 ) {
     val orders by orderManager.orders.collectAsState()
     val snapshotState by orderManager.snapshotState.collectAsState()
-    val connectionState by orderManager.connectionState.collectAsState()
-    val lastUpdatedAt by orderManager.lastUpdatedAt.collectAsState()
     val transitioningOrderId by orderManager.transitioningOrderId.collectAsState()
     val scope = rememberCoroutineScope()
     var orderToPrint by remember { mutableStateOf<AdminDashboardOrder?>(null) }
+    val configuredPrinters by orderManager.configuredPrinters.collectAsState()
+
+    orderToPrint?.let { order ->
+        PrintTargetDialog(
+            order = order,
+            printers = configuredPrinters,
+            onDismiss = { orderToPrint = null },
+            onSelectPrinter = { targetId ->
+                scope.launch {
+                    orderManager.printOrderTicket(order, targetPrinterId = targetId)
+                }
+                orderToPrint = null
+            }
+        )
+    }
+
+    if (kitchenMode) {
+        // El tablero y sus acciones quedan fuera de la composición, incluso al cargar o fallar la conexión.
+        val kitchenOrders = remember(orders) { orders.filter { it.isInKitchenStage } }
+        val productTotals = remember(orders) { AdminDashboardOrder.aggregateKitchenProducts(orders) }
+        KitchenModeSplitSection(
+            productTotals = productTotals,
+            totalUnits = productTotals.sumOf { it.totalQuantity },
+            kitchenOrders = kitchenOrders,
+            snapshotState = snapshotState,
+            transitioningOrderId = transitioningOrderId,
+            onTransitionOrder = orderManager::transitionOrder,
+            onPrintOrder = { orderToPrint = it },
+            onExit = { onKitchenModeChange(false) }
+        )
+        return
+    }
+
+    val connectionState by orderManager.connectionState.collectAsState()
+    val lastUpdatedAt by orderManager.lastUpdatedAt.collectAsState()
+    val masterAutoPrint by orderManager.masterAutoPrintEnabled.collectAsState()
     var orderToCollectCash by remember { mutableStateOf<AdminDashboardOrder?>(null) }
     var orderToRefundCash by remember { mutableStateOf<AdminDashboardOrder?>(null) }
     var orderToVoidUnpaid by remember { mutableStateOf<AdminDashboardOrder?>(null) }
-    var isKitchenMode by remember { mutableStateOf(false) }
-    val masterAutoPrint by orderManager.masterAutoPrintEnabled.collectAsState()
-    val configuredPrinters by orderManager.configuredPrinters.collectAsState()
-    val kitchenOrders = remember(orders) { orders.filter { it.isInKitchenStage } }
-    val kitchenProductTotals = remember(orders) { AdminDashboardOrder.aggregateKitchenProducts(orders) }
-    val totalKitchenUnits = remember(kitchenProductTotals) { kitchenProductTotals.sumOf { it.totalQuantity } }
 
     Scaffold(
         containerColor = Zinc950
@@ -241,18 +278,14 @@ fun OrdersDashboardScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = if (isKitchenMode) "Modo cocina" else "Activos",
+                                    text = "Activos",
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = KomandaTokens.TextPrimary
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = if (isKitchenMode) {
-                                        "$totalKitchenUnits ${if (totalKitchenUnits == 1) "unidad" else "unidades"} en ${kitchenOrders.size} ${if (kitchenOrders.size == 1) "ticket" else "tickets"} · Sin precios"
-                                    } else {
-                                        "${orders.size} pedido${if (orders.size == 1) "" else "s"} esperando entrega."
-                                    },
+                                    text = "${orders.size} pedido${if (orders.size == 1) "" else "s"} esperando entrega.",
                                     fontSize = 14.sp,
                                     color = Zinc400
                                 )
@@ -263,20 +296,17 @@ fun OrdersDashboardScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
-                                    onClick = { isKitchenMode = !isKitchenMode },
+                                    onClick = { onKitchenModeChange(true) },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isKitchenMode) KomandaTokens.StatusReadyBg else KomandaTokens.SurfacePill,
-                                        contentColor = if (isKitchenMode) KomandaTokens.StatusReady else KomandaTokens.TextPrimary
+                                        containerColor = KomandaTokens.SurfacePill,
+                                        contentColor = KomandaTokens.TextPrimary
                                     ),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isKitchenMode) KomandaTokens.StatusReady else KomandaTokens.Border
-                                    ),
+                                    border = BorderStroke(1.dp, KomandaTokens.Border),
                                     shape = CircleShape,
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                                 ) {
                                     Text(
-                                        text = if (isKitchenMode) "Salir de Modo cocina" else "Modo cocina",
+                                        text = "Modo cocina",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -315,15 +345,6 @@ fun OrdersDashboardScreen(
                         }
                         if (orders.isEmpty() && snapshotState == SnapshotState.Loading) {
                             Text("Cargando pedidos...", color = Zinc300, modifier = Modifier.padding(vertical = 40.dp))
-                        } else if (isKitchenMode) {
-                            KitchenModeSplitSection(
-                                productTotals = kitchenProductTotals,
-                                totalUnits = totalKitchenUnits,
-                                kitchenOrders = kitchenOrders,
-                                transitioningOrderId = transitioningOrderId,
-                                onTransitionOrder = { orderManager.transitionOrder(it) },
-                                onPrintOrder = { orderToPrint = it }
-                            )
                         } else if (orders.isEmpty() && snapshotState == SnapshotState.Ready) {
                             Column(
                                 modifier = Modifier
@@ -380,20 +401,6 @@ fun OrdersDashboardScreen(
             }
         }
 
-        orderToPrint?.let { order ->
-            PrintTargetDialog(
-                order = order,
-                printers = configuredPrinters,
-                onDismiss = { orderToPrint = null },
-                onSelectPrinter = { targetId ->
-                    scope.launch {
-                        orderManager.printOrderTicket(order, targetPrinterId = targetId)
-                    }
-                    orderToPrint = null
-                }
-            )
-        }
-
         orderToCollectCash?.let { order ->
             CollectCashDialog(
                 order = order,
@@ -430,23 +437,24 @@ fun KitchenModeSplitSection(
     productTotals: List<KitchenProductAggregate>,
     totalUnits: Int,
     kitchenOrders: List<AdminDashboardOrder>,
+    snapshotState: SnapshotState,
     transitioningOrderId: String?,
     onTransitionOrder: (AdminDashboardOrder) -> Unit,
-    onPrintOrder: (AdminDashboardOrder) -> Unit
+    onPrintOrder: (AdminDashboardOrder) -> Unit,
+    onExit: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        // Mitad 1: Total de productos (sin separar por ticket)
+    // Evitar que el gesto Atrás deje la caja expuesta por accidente.
+    BackHandler { }
+
+    @Composable
+    fun Products(modifier: Modifier) {
         Card(
-            modifier = Modifier.weight(1f),
+            modifier = modifier,
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = KomandaTokens.SurfaceDeep),
             border = BorderStroke(1.dp, KomandaTokens.Border)
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -486,7 +494,7 @@ fun KitchenModeSplitSection(
                 HorizontalDivider(color = Zinc800)
                 Spacer(modifier = Modifier.height(14.dp))
 
-                if (productTotals.isEmpty()) {
+                if (productTotals.isEmpty() && snapshotState == SnapshotState.Ready) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -507,8 +515,8 @@ fun KitchenModeSplitSection(
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        productTotals.forEach { product ->
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(productTotals, key = { it.key }) { product ->
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -589,15 +597,17 @@ fun KitchenModeSplitSection(
                 }
             }
         }
+    }
 
-        // Mitad 2: Tickets en cocina
+    @Composable
+    fun Tickets(modifier: Modifier) {
         Card(
-            modifier = Modifier.weight(1f),
+            modifier = modifier,
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = KomandaTokens.SurfaceDeep),
             border = BorderStroke(1.dp, KomandaTokens.Border)
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -612,23 +622,26 @@ fun KitchenModeSplitSection(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Detalle de productos por comanda",
-                            fontSize = 12.sp,
-                            color = Zinc400
+                            text = when (snapshotState) {
+                                SnapshotState.Loading -> "Cargando pedidos…"
+                                SnapshotState.Error -> "No se pudieron actualizar los pedidos."
+                                SnapshotState.Ready -> "${kitchenOrders.size} ${if (kitchenOrders.size == 1) "ticket" else "tickets"}"
+                            },
+                            fontSize = 13.sp,
+                            color = if (snapshotState == SnapshotState.Error) Red400 else Zinc400
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .border(1.dp, Zinc700, CircleShape)
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    OutlinedButton(
+                        onClick = onExit,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = KomandaTokens.SurfacePill,
+                            contentColor = KomandaTokens.TextPrimary
+                        ),
+                        border = BorderStroke(1.dp, KomandaTokens.Border),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                     ) {
-                        Text(
-                            text = "${kitchenOrders.size} ${if (kitchenOrders.size == 1) "ticket" else "tickets"}",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace,
-                            color = Zinc300
-                        )
+                        Text("Salir del modo cocina", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -636,7 +649,7 @@ fun KitchenModeSplitSection(
                 HorizontalDivider(color = Zinc800)
                 Spacer(modifier = Modifier.height(14.dp))
 
-                if (kitchenOrders.isEmpty()) {
+                if (kitchenOrders.isEmpty() && snapshotState == SnapshotState.Ready) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -657,8 +670,8 @@ fun KitchenModeSplitSection(
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        kitchenOrders.forEach { order ->
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(kitchenOrders, key = { it.id }) { order ->
                             KitchenTicketCard(
                                 order = order,
                                 isTransitioning = transitioningOrderId == order.id,
@@ -668,6 +681,23 @@ fun KitchenModeSplitSection(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().background(Zinc950)
+            .windowInsetsPadding(WindowInsets.displayCutout).padding(12.dp)
+    ) {
+        if (maxWidth >= 880.dp) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Products(Modifier.weight(1f).fillMaxHeight())
+                Tickets(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Products(Modifier.weight(1f).fillMaxWidth())
+                Tickets(Modifier.weight(1f).fillMaxWidth())
             }
         }
     }
