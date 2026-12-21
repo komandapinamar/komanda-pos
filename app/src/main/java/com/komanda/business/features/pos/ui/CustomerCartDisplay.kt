@@ -80,14 +80,19 @@ internal class CustomerDisplayController(private val context: Context) :
 
     private fun refresh() {
         if (!started) return
-        val display = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { it.isValid && it.displayId != Display.DEFAULT_DISPLAY }
+        // El Telpo puede publicar la pantalla integrada como "Pantalla HDMI"
+        // sin incluirla en DISPLAY_CATEGORY_PRESENTATION.
+        val display = displays.displays.firstOrNull {
+            it.isValid && it.displayId != Display.DEFAULT_DISPLAY && isCustomerScreen(it.name)
+        } ?: displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .firstOrNull { it.isValid && it.displayId != Display.DEFAULT_DISPLAY && !isProjector(it.name) }
         if (presentation?.isShowing == true && presentation?.display?.displayId == display?.displayId) return
         close()
         if (display == null) return
         try {
-            val next = CustomerPresentation(context, display, summary)
+            val next = CustomerPresentation(context, display)
             next.show()
+            next.render(summary)
             presentation = next
         } catch (_: WindowManager.InvalidDisplayException) {
             // La pantalla puede desconectarse entre la consulta y show().
@@ -99,11 +104,13 @@ internal class CustomerDisplayController(private val context: Context) :
     override fun onDisplayRemoved(id: Int) = refresh()
 }
 
-private class CustomerPresentation(
-    context: Context,
-    display: Display,
-    private val initialSummary: String?
-) : Presentation(context, display) {
+private fun isProjector(name: String): Boolean =
+    listOf("dub", "projector", "proyector", "wireless", "wifi", "cast").any { name.contains(it, ignoreCase = true) }
+
+private fun isCustomerScreen(name: String): Boolean =
+    !isProjector(name) && listOf("pantalla hdmi", "built-in", "customer", "sub").any { name.contains(it, ignoreCase = true) }
+
+private class CustomerPresentation(context: Context, display: Display) : Presentation(context, display) {
     private lateinit var video: VideoView
     private lateinit var cart: View
     private lateinit var lines: TextView
@@ -141,7 +148,6 @@ private class CustomerPresentation(
         frame.addView(cart)
         setContentView(frame)
         video.setVideoURI(Uri.parse("android.resource://${context.packageName}/${R.raw.komanda_crt_tv}"))
-        render(initialSummary)
     }
 
     fun render(summary: String?) {
