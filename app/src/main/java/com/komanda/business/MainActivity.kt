@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,7 +52,9 @@ import com.komanda.business.features.orders.SnapshotState
 import com.komanda.business.features.orders.ui.OrdersDashboardScreen
 import com.komanda.business.features.pos.CheckoutAttemptStore
 import com.komanda.business.features.pos.PosManager
+import com.komanda.business.features.pos.ui.CustomerDisplayController
 import com.komanda.business.features.pos.ui.PosScreen
+import com.komanda.business.features.pos.ui.observeCustomerCart
 import com.komanda.business.features.settings.ui.PrinterSettingsScreen
 import com.komanda.business.hardware.printing.PrinterRouter
 import com.komanda.business.hardware.printing.drivers.UsbEscPosDriver
@@ -206,6 +209,9 @@ class MainActivity : ComponentActivity() {
         }
         (application as? PosUpdates)?.start(this, ::readyForUpdate)
 
+        val customerDisplay = CustomerDisplayController(this)
+        lifecycle.addObserver(customerDisplay)
+
         setContent {
             KomandaTheme {
                 val authState by authManager.authState.collectAsStateWithLifecycle()
@@ -358,6 +364,9 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             Screen.TAKE_ORDER -> {
+                                LaunchedEffect(posMgr) {
+                                    observeCustomerCart(posMgr.items, posMgr.quantities, customerDisplay::update)
+                                }
                                 PosScreen(
                                     posManager = posMgr,
                                     onOrderCreated = {

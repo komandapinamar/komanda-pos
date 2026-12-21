@@ -55,6 +55,14 @@ El entorno de GitHub `raspberry-pi` limita la firma a `main` y contiene `PI_KEYS
 `PI_STORE_PASSWORD` y `PI_LINEAGE_BASE64` (prueba de rotación de firma). Conservá una
 copia privada de esos archivos. El flujo de Play y las variantes normales siguen separados.
 
+## Pantalla del cliente
+
+Con el POS en primer plano, la pantalla trasera reproduce en bucle y sin sonido
+el video local `komanda_crt_tv.mp4`. Al agregar el primer producto de un pedido
+manual, el video se pausa y se muestran los productos y sus cantidades.
+Al crear el pedido, vaciar el carrito o volver al tablero se reanuda el video.
+Si falla el envío, el pedido sigue visible para corregirlo o reintentar.
+
 ## Fijar la pantalla en Android
 
 Komanda POS solicita fijarse automáticamente al abrirse, sin botón en el tablero.
