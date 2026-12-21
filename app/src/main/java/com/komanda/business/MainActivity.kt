@@ -305,12 +305,10 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        DisposableEffect(orderMgr, session.tenantName) {
+                        DisposableEffect(orderMgr) {
                             val observer = LifecycleEventObserver { _, event ->
                                 when (event) {
-                                    Lifecycle.Event.ON_START -> {
-                                        orderMgr.startListening()
-                                    }
+                                    Lifecycle.Event.ON_START -> orderMgr.startListening()
                                     Lifecycle.Event.ON_STOP -> orderMgr.stopListening()
                                     else -> Unit
                                 }
@@ -322,7 +320,6 @@ class MainActivity : ComponentActivity() {
                                 orderMgr.stopListening()
                             }
                         }
-
 
                         val attemptStore = remember { CheckoutAttemptStore(this@MainActivity) }
 

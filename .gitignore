@@ -1,5 +1,7 @@
 *.iml
 .gradle
+.kotlin/
+/tmp/
 /local.properties
 local.properties
 .idea/
