@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.komanda.business.BuildConfig
+import com.komanda.business.PosUpdates
 import com.komanda.business.ui.theme.KomandaTokens
 import com.komanda.business.ui.theme.Red400
 import com.komanda.business.ui.theme.Zinc400
@@ -115,6 +117,10 @@ fun LoginScreen(
                     modifier = Modifier.padding(top = 4.dp, bottom = 28.dp)
                 )
 
+                (LocalContext.current.applicationContext as? PosUpdates)?.let {
+                    Text("${BuildConfig.VERSION_NAME} · ${it.status}", fontSize = 12.sp,
+                        color = Zinc400, modifier = Modifier.padding(bottom = 12.dp))
+                }
                 if (!errorMessage.isNullOrBlank()) {
                     Card(
                         modifier = Modifier

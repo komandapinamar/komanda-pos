@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -54,6 +55,9 @@ internal fun Backoffice(tenant: String, server: String, onServerChange: (String)
         Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Backoffice · $tenant", style = MaterialTheme.typography.headlineMedium)
+            (LocalContext.current.applicationContext as? PosUpdates)?.let {
+                Text("Komanda POS ${BuildConfig.VERSION_NAME} · ${it.status}")
+            }
             Button(onClick = onPrinters) { Text("Configurar impresoras") }
             OutlinedTextField(url, { url = it }, label = { Text("Servidor") }, singleLine = true)
             Button(enabled = parsed != null && (parsed.isHttps || BuildConfig.DEBUG) &&
