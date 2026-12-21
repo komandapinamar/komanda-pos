@@ -71,8 +71,12 @@ jobs:
             --out "$apk" app-pi-unsigned.apk
           "$tools/apksigner" verify --print-certs "$apk" > "$dir/certs"
           grep -Fq 'certificate SHA-256 digest: 2c657bcdfd309c67ec707c7ebc5e1cc54b6ddf6fd065efa7b4537566a3fa2131' "$dir/certs"
-          "$tools/apksigner" lineage --in "$apk" --print-certs > "$dir/lineage-info"
-          grep -Fq 'certificate SHA-256 digest: d3b0c4326163c609d05216bbdc6551ed107de744c80393088d898f2b75e606fe' "$dir/lineage-info"
+          "$tools/apksigner" lineage --in "$apk" --print-certs --verbose > "$dir/lineage-info"
+          sed '/^Signer #2 /,$d' "$dir/lineage-info" > "$dir/original"
+          grep -Fq 'certificate SHA-256 digest: d3b0c4326163c609d05216bbdc6551ed107de744c80393088d898f2b75e606fe' "$dir/original"
+          # AndroidX vuelve a declarar DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION al actualizar.
+          grep -Eq '^Has installed data capability *: true$' "$dir/original"
+          grep -Eq '^Has permission capability *: true$' "$dir/original"
           code=$((1000000 + GITHUB_RUN_NUMBER))
           "$tools/aapt" dump badging "$apk" > "$dir/badging"
           grep -Fq "package: name='com.komanda.pos' versionCode='$code'" "$dir/badging"
