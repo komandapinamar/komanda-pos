@@ -11,14 +11,16 @@ permissions:
 jobs:
   build:
     if: github.ref == 'refs/heads/main' && github.repository == 'komandapinamar/komanda-pos'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Preparar Android
-        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Verificar el SDK de la imagen de Android
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
       - name: Probar y compilar sin claves
         run: |
           ./gradlew --no-daemon --max-workers=3 -Dorg.gradle.java.home="$JAVA_HOME_17_X64" \
@@ -34,7 +36,7 @@ jobs:
 
   publish:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: raspberry-pi
     concurrency:
@@ -49,7 +51,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pi-unsigned
-      - run: sdkmanager "build-tools;37.0.0"
       - name: Firmar con la clave de la Pi y comprobar la actualización
         env:
           PI_KEYSTORE_BASE64: ${{ secrets.PI_KEYSTORE_BASE64 }}
