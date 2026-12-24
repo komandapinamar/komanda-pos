@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -100,6 +101,7 @@ fun OrdersDashboardScreen(
     onKitchenModeChange: (Boolean) -> Unit,
     billingService: BillingService? = null,
     onNavigateToPos: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenBackoffice: (() -> Unit)? = null,
     tenantName: String? = null,
     onCollectCash: ((AdminDashboardOrder) -> Unit)? = null
@@ -271,10 +273,11 @@ fun OrdersDashboardScreen(
                 ) {
                     Column(modifier = Modifier.padding(24.dp)) {
                         // Section Header: "Activos" / "{N} pedidos esperando entrega" + Connection badges
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
                                 Text(
@@ -291,10 +294,24 @@ fun OrdersDashboardScreen(
                                 )
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            FlowRow(
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                Button(
+                                    onClick = onOpenHistory,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = KomandaTokens.SurfacePill,
+                                        contentColor = KomandaTokens.TextPrimary
+                                    ),
+                                    border = BorderStroke(1.dp, KomandaTokens.Border),
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                                ) {
+                                    Text("Historial", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+
                                 Button(
                                     onClick = { onKitchenModeChange(true) },
                                     colors = ButtonDefaults.buttonColors(

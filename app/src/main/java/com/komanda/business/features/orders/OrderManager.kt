@@ -1,6 +1,9 @@
 package com.komanda.business.features.orders
 
 import android.util.Log
+import com.komanda.business.core.network.HistoryOrder
+import com.komanda.business.core.network.OrderHistoryPage
+import com.komanda.business.core.network.RevertOrderRequest
 import com.komanda.business.core.audio.OrderAnnouncer
 import com.komanda.business.core.model.AdminDashboardOrder
 import com.komanda.business.core.model.OrderStatuses
@@ -73,7 +76,11 @@ class OrderManager(
     // Track processed order IDs so existing orders on startup are not auto-printed
     private val seenOrderIds = mutableSetOf<String>()
     init {
-        sseListener.applyEvent = { event -> refreshSingleOrder(event.orderId) }
+        sseListener.applyEvent = { event ->
+            val reopened = event.toStatus == OrderStatuses.APPROVED &&
+                event.fromStatus in setOf(OrderStatuses.PREPARING, OrderStatuses.READY)
+            refreshSingleOrder(event.orderId, reopened)
+        }
         sseListener.reconcile = { loadSnapshot() }
     }
 
@@ -146,13 +153,14 @@ class OrderManager(
         } }
     }
 
-    private suspend fun refreshSingleOrder(orderId: String): Boolean {
+    private suspend fun refreshSingleOrder(orderId: String, reopened: Boolean = false): Boolean {
         return try {
             // Serialize with the snapshot, including its HTTP fetch.
             val missing = orderMutex.withLock {
                 val response = api.getOrder(tenantId, orderId)
                 if (response.isSuccessful && response.body() != null) {
                     val dashboardOrder = response.body()!!.toDashboardOrder()
+                    if (reopened) seenOrderIds.add(orderId)
                     val rest = _orders.value.filter { it.id != dashboardOrder.id }
                     _orders.value = (if (dashboardOrder.isActive()) listOf(dashboardOrder) + rest else rest)
                         .sortedByDescending { it.updatedAt }
@@ -180,6 +188,46 @@ class OrderManager(
         scope.launch {
             runCatching { autoPrint(order) }
                 .onFailure { Log.w(tag, "Auto-print failed for order ${order.id}", it) }
+        }
+    }
+
+    suspend fun orderHistory(query: String, status: String?, cursor: String?): OrderHistoryPage {
+        val response = api.orderHistory(tenantId, query.trim().ifEmpty { null }, status, cursor)
+        return response.body() ?: throw retrofit2.HttpException(response)
+    }
+
+    suspend fun revertOrder(order: HistoryOrder, reason: String): RevertResult {
+        val target = order.revert ?: return RevertResult.Conflict
+        if (reason.trim().length !in 1..200 || order.paymentStatus != "paid") return RevertResult.Conflict
+        return try {
+            val response = api.revertOrder(
+                tenantId, order.id, order.version.toString(), RevertOrderRequest(target.sequence, reason.trim())
+            )
+            if (response.code() == 409 || response.code() == 404) {
+                refreshOrders()
+                return RevertResult.Conflict
+            }
+            val updated = response.body()?.toDashboardOrder()
+            if (!response.isSuccessful || updated == null || updated.id != order.id ||
+                updated.status != target.toStatus || updated.version != order.version + 1) {
+                refreshOrders()
+                return RevertResult.Unconfirmed
+            }
+            orderMutex.withLock {
+                seenOrderIds.add(order.id)
+                val existing = _orders.value.find { it.id == order.id }
+                if ((existing?.version ?: 0) <= order.version) {
+                    _orders.value = (_orders.value.filterNot { it.id == order.id } + updated)
+                        .sortedByDescending { it.updatedAt }
+                }
+                _lastUpdatedAt.value = currentIsoDate()
+            }
+            RevertResult.Success
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            refreshOrders()
+            RevertResult.Unconfirmed
         }
     }
 
@@ -438,5 +486,7 @@ sealed interface RefundCashResult {
 private fun AdminDashboardOrder.isActive() = status in setOf(
     OrderStatuses.APPROVED, OrderStatuses.PREPARING, OrderStatuses.READY
 )
+
+enum class RevertResult { Success, Conflict, Unconfirmed }
 
 private const val MAX_SNAPSHOT_PAGES = 50

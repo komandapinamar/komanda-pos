@@ -37,6 +37,7 @@ class KitchenModeTest {
                     kitchenMode = kitchenMode,
                     onKitchenModeChange = { kitchenMode = it },
                     onNavigateToPos = { error("No debe abrir la caja") },
+                    onOpenHistory = { error("No debe abrir el historial") },
                     onOpenBackoffice = { error("No debe abrir el backoffice") }
                 )
             }
@@ -48,12 +49,14 @@ class KitchenModeTest {
         compose.onNodeWithText("OPERACIÓN EN VIVO").assertDoesNotExist()
         compose.onNodeWithText("Impresión Automática").assertDoesNotExist()
         compose.onNodeWithText("Crear pedido directo").assertDoesNotExist()
+        compose.onNodeWithText("Historial").assertDoesNotExist()
         compose.onNodeWithContentDescription("Abrir backoffice").assertDoesNotExist()
         compose.onNodeWithContentDescription("Refrescar").assertDoesNotExist()
 
         compose.onNodeWithText("Salir del modo cocina").assertIsDisplayed().performClick()
         compose.onNodeWithText("Tickets en cocina").assertDoesNotExist()
         compose.onNodeWithText("Modo cocina").assertExists()
+        compose.onNodeWithText("Historial").assertExists()
         compose.onNodeWithText("Crear pedido directo").assertExists()
         compose.onNodeWithContentDescription("Abrir backoffice").assertExists()
     }
