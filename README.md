@@ -55,6 +55,16 @@ El entorno de GitHub `raspberry-pi` limita la firma a `main` y contiene `PI_KEYS
 `PI_STORE_PASSWORD` y `PI_LINEAGE_BASE64` (prueba de rotación de firma). Conservá una
 copia privada de esos archivos. El flujo de Play y las variantes normales siguen separados.
 
+## Modo cocina
+
+Desde el tablero, tocá **Modo cocina** para ver a pantalla completa el total
+de productos y los tickets en preparación. Cada lista se desplaza por separado.
+Podés imprimir una comanda o marcarla como lista sin acceder a los controles
+de caja ni al backoffice.
+
+Para volver al tablero, tocá **Salir del modo cocina** en el encabezado de los
+tickets. El gesto Atrás de Android mantiene abierta la vista de cocina.
+
 ## Pantalla del cliente
 
 Con el POS en primer plano, la pantalla trasera reproduce en bucle y sin sonido

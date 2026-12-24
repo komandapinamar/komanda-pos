@@ -24,6 +24,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -351,12 +352,23 @@ class MainActivity : ComponentActivity() {
 
                         when (currentScreen) {
                             Screen.ORDERS_DASHBOARD -> {
-                                DisposableEffect(Unit) {
-                                    dashboardVisible = true
-                                    onDispose { dashboardVisible = false }
+                                var kitchenMode by rememberSaveable(session.tenantId) { mutableStateOf(false) }
+                                if (kitchenMode) {
+                                    DisposableEffect(Unit) {
+                                        val bars = WindowCompat.getInsetsController(window, window.decorView)
+                                        bars.hide(WindowInsetsCompat.Type.systemBars())
+                                        onDispose { bars.show(WindowInsetsCompat.Type.statusBars()) }
+                                    }
+                                } else {
+                                    DisposableEffect(Unit) {
+                                        dashboardVisible = true
+                                        onDispose { dashboardVisible = false }
+                                    }
                                 }
                                 OrdersDashboardScreen(
                                     orderManager = orderMgr,
+                                    kitchenMode = kitchenMode,
+                                    onKitchenModeChange = { kitchenMode = it },
                                     billingService = billingSvc,
                                     tenantName = session.tenantName.ifBlank { null },
                                     onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },
