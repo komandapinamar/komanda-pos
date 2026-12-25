@@ -128,6 +128,7 @@ fun OrdersDashboardScreen(
     }
 
     if (kitchenMode) {
+        KitchenOrderBell(orderManager)
         // El tablero y sus acciones quedan fuera de la composición, incluso al cargar o fallar la conexión.
         val kitchenOrders = remember(orders) { orders.filter { it.isInKitchenStage } }
         val productTotals = remember(orders) { AdminDashboardOrder.aggregateKitchenProducts(orders) }
