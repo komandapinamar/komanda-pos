@@ -89,7 +89,9 @@ data class TenantOrdersListResponse(
 @JsonClass(generateAdapter = true)
 data class TenantOrderEvent(
     val orderId: String,
-    val sequence: String
+    val sequence: String,
+    val fromStatus: String? = null,
+    val toStatus: String? = null
 )
 
 @JsonClass(generateAdapter = true)

@@ -44,6 +44,23 @@ interface KomandaApi {
         @Query("cursor") cursor: String? = null
     ): Response<TenantOrdersListResponse>
 
+    @GET("/api/v1/tenants/{tenantId}/orders/history")
+    suspend fun orderHistory(
+        @Path("tenantId") tenantId: String,
+        @Query("q") query: String?,
+        @Query("status") status: String?,
+        @Query("cursor") cursor: String?
+    ): Response<OrderHistoryPage>
+
+    @Headers("Content-Type: application/merge-patch+json")
+    @PATCH("/api/v1/tenants/{tenantId}/orders/{orderId}")
+    suspend fun revertOrder(
+        @Path("tenantId") tenantId: String,
+        @Path("orderId") orderId: String,
+        @Header("If-Match") version: String,
+        @Body body: RevertOrderRequest
+    ): Response<TenantOrderResponse>
+
     @GET("/api/v1/tenants/{tenantId}/orders/{orderId}")
     suspend fun getOrder(
         @Path("tenantId") tenantId: String,

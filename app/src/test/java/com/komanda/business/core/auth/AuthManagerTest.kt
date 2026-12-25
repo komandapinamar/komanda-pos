@@ -53,6 +53,13 @@ class FakeSessionStorage : SessionStorage {
 }
 
 class FakeKomandaApi : KomandaApi {
+    override suspend fun orderHistory(tenantId: String, query: String?, status: String?, cursor: String?) =
+        Response.success(com.komanda.business.core.network.OrderHistoryPage(emptyList()))
+
+    override suspend fun revertOrder(
+        tenantId: String, orderId: String, version: String, body: com.komanda.business.core.network.RevertOrderRequest
+    ): Response<TenantOrderResponse> = error("Unexpected correction")
+
     override suspend fun verifyStaff(tenantId: String, credentials: com.komanda.business.core.network.MobileLoginRequest):
         retrofit2.Response<com.komanda.business.core.network.StaffVerification> = error("Unexpected staff verification")
 

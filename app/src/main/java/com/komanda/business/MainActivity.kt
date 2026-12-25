@@ -51,6 +51,7 @@ import com.komanda.business.features.billing.BillingService
 import com.komanda.business.features.orders.OrderManager
 import com.komanda.business.features.orders.SnapshotState
 import com.komanda.business.features.orders.ui.OrdersDashboardScreen
+import com.komanda.business.features.orders.ui.OrderHistoryScreen
 import com.komanda.business.features.pos.CheckoutAttemptStore
 import com.komanda.business.features.pos.PosManager
 import com.komanda.business.features.pos.ui.CustomerDisplayController
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
 
 enum class Screen {
     ORDERS_DASHBOARD,
+    ORDER_HISTORY,
     TAKE_ORDER,
     BACKOFFICE_LOGIN,
     BACKOFFICE,
@@ -372,9 +374,15 @@ class MainActivity : ComponentActivity() {
                                     billingService = billingSvc,
                                     tenantName = session.tenantName.ifBlank { null },
                                     onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },
+                                    onOpenHistory = { currentScreen = Screen.ORDER_HISTORY },
                                     onOpenBackoffice = { currentScreen = Screen.BACKOFFICE_LOGIN }
                                 )
                             }
+                            Screen.ORDER_HISTORY -> OrderHistoryScreen(
+                                orderManager = orderMgr,
+                                tenantName = session.tenantName,
+                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                            )
                             Screen.TAKE_ORDER -> {
                                 LaunchedEffect(posMgr) {
                                     observeCustomerCart(posMgr.items, posMgr.quantities, customerDisplay::update)

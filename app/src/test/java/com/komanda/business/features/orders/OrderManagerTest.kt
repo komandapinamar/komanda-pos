@@ -141,6 +141,26 @@ class OrderManagerTest {
         } finally { release.countDown(); manager.stopListening() }
     }
 
+    @Test fun correctionsFromOtherRegistersRestoreAnUnseenTicketWithoutAutoPrinting() = runBlocking {
+        val stream = stream()
+        val printed = CopyOnWriteArrayList<String>()
+        val manager = OrderManager("tenant", api(
+            { Response.success(TenantOrdersListResponse()) },
+            { Response.success(order(it, "approved").copy(paymentStatus = "paid")) }
+        ), stream, autoPrint = { printed.add(it.id); Unit })
+        manager.startListening()
+        try {
+            eventually { manager.snapshotState.value == SnapshotState.Ready }
+            assertTrue(stream.applyEvent(TenantOrderEvent("restored", "5", "ready", "approved")))
+            assertEquals("restored", manager.orders.value.single().id)
+            assertTrue(stream.applyEvent(TenantOrderEvent("new", "6", null, "approved")))
+            eventually { "new" in printed }
+            assertEquals(listOf("new"), printed.toList())
+        } finally {
+            manager.stopListening()
+        }
+    }
+
     @Test fun failedDetailCannotApplyAndTerminalOrderLeavesActiveView() = runBlocking {
         val detail = AtomicReference<Response<TenantOrderResponse>>(Response.error(503, "offline".toResponseBody()))
         val stream = stream()
