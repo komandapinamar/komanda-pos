@@ -62,6 +62,11 @@ de productos y los tickets en preparación. Cada lista se desplaza por separado.
 Podés imprimir una comanda o marcarla como lista sin acceder a los controles
 de caja ni al backoffice.
 
+Mientras está abierta la vista de cocina, suena una campanita por cada pedido
+que entra a preparación con el pago confirmado. Los tickets que ya estaban al
+abrir la vista no suenan. Ajustá el volumen multimedia de Android para regular
+el aviso.
+
 Para volver al tablero, tocá **Salir del modo cocina** en el encabezado de los
 tickets. El gesto Atrás de Android mantiene abierta la vista de cocina.
 
