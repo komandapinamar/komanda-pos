@@ -55,6 +55,18 @@ El entorno de GitHub `raspberry-pi` limita la firma a `main` y contiene `PI_KEYS
 `PI_STORE_PASSWORD` y `PI_LINEAGE_BASE64` (prueba de rotación de firma). Conservá una
 copia privada de esos archivos. El flujo de Play y las variantes normales siguen separados.
 
+## Factura C a consumidor final
+
+En el tablero o el historial, abrí un pedido cobrado y tocá **Factura C**.
+Revisá el número del pedido, el CUIT emisor y el importe. **Cancelar** cierra la
+vista previa. Solo **Emitir factura C** solicita una factura real. En desarrollo
+el botón dice **Simular factura C** y la copia indica que carece de validez fiscal.
+
+Al aprobarse, podés abrir el PDF o imprimir una copia en la impresora de mostrador.
+Si se corta la conexión, consultá el estado en el mismo pedido. Cuando corresponda,
+**Reintentar esta solicitud** conserva la clave del primer intento. Una reimpresión
+nunca solicita otra factura. El botón **Ticket** mantiene la impresión interna.
+
 ## Modo cocina
 
 Desde el tablero, tocá **Modo cocina** para ver a pantalla completa el total
