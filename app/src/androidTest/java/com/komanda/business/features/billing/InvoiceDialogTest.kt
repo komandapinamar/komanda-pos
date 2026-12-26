@@ -19,7 +19,7 @@ class InvoiceDialogTest {
 
     @Test fun retryMakesTheEnvironmentExplicitAndWaitsForConfirmation() {
         var environment by mutableStateOf("dev")
-        val preview = InvoiceResponse("order", "42", "uncertain", "1200.00", "ARS", "20111111112", "dev", "C")
+        val preview = InvoiceResponse("order", "42", "uncertain", "1200.00", "ARS", "20111111112", "dev", "B", "208.26")
         val posts = CopyOnWriteArrayList<CreateInvoiceRequest>()
         val api = Proxy.newProxyInstance(
             KomandaApi::class.java.classLoader, arrayOf(KomandaApi::class.java)
@@ -43,15 +43,17 @@ class InvoiceDialogTest {
         compose.runOnIdle { environment = "prod" }
         compose.onNodeWithText("Reintentar simulación").assertDoesNotExist()
         assertEquals(0, posts.size)
-        compose.onNodeWithText("Reintentar emisión de factura C").performClick()
+        compose.onNodeWithText("Reintentar emisión de factura B").performClick()
         compose.onNodeWithText("Consultar estado").assertExists()
         assertEquals("prod", posts.single().environment)
         assertEquals("order", posts.single().expectedOrderId)
+        assertEquals("B", posts.single().invoiceType)
+        assertEquals("208.26", posts.single().expectedVatAmount)
         assertEquals("uncertain", posts.single().expectedStatus)
     }
 
     @Test fun cancellingDoesNotBillAndReopeningAnApprovalDoesNotBillAgain() {
-        val preview = InvoiceResponse("order", "42", "ready", "1200.00", "ARS", "20111111112", "dev", "C")
+        val preview = InvoiceResponse("order", "42", "ready", "1200.00", "ARS", "20111111112", "dev", "B", "208.26")
         val issued = preview.copy(status = "approved", invoice = AuthorizedInvoice(
             2, 7, "2026-12-20", "76412345678901", "2026-12-30", "https://www.arca.gob.ar/fe/qr/?p=test"
         ))
@@ -76,16 +78,17 @@ class InvoiceDialogTest {
                 else Button(onClick = { open = true }) { Text("Abrir pedido") }
             }
         }
-        compose.onNodeWithText("Factura C · Pedido #42").assertExists()
+        compose.onNodeWithText("Factura B · Pedido #42").assertExists()
+        compose.onNodeWithText("IVA incluido (21 %): $208,26").assertExists()
         compose.onNodeWithText("Cancelar").performClick()
         assertEquals(0, posts.size)
         compose.onNodeWithText("Abrir pedido").performClick()
-        compose.onNodeWithText("Simular factura C").performClick()
+        compose.onNodeWithText("Simular factura B").performClick()
         compose.onNodeWithText("Aprobada · 00002-00000007").assertExists()
         compose.onNodeWithText("Cerrar").performClick()
         compose.onNodeWithText("Abrir pedido").performClick()
         compose.onNodeWithText("Imprimir").assertExists()
-        compose.onNodeWithText("Simular factura C").assertDoesNotExist()
+        compose.onNodeWithText("Simular factura B").assertDoesNotExist()
         assertEquals(listOf("shop/order"), posts.toList())
     }
 }

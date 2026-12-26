@@ -40,6 +40,7 @@ data class FiscalInvoiceData(
     val issuerCuit: String? = null,
     val invoiceDate: String? = null,
     val pdfUrl: String? = null,
+    val vatAmount: String? = null,
     val sandbox: Boolean = false
 )
 

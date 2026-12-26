@@ -1232,7 +1232,7 @@ fun AdminDashboardOrderCard(
                             ) {
                                 Icon(Icons.Default.Receipt, contentDescription = null, tint = Zinc300, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Factura C", fontSize = 12.sp, color = Zinc300)
+                                Text("Factura B", fontSize = 12.sp, color = Zinc300)
                             }
                         }
 

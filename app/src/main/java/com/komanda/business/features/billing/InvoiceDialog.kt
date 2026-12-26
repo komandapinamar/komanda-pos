@@ -42,7 +42,7 @@ fun InvoiceDialog(orderId: String, service: BillingService, onClose: () -> Unit)
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
         containerColor = Zinc900,
-        title = { Text("Factura C" + (preview?.let { " · Pedido #${it.purchaseNumber}" } ?: "")) },
+        title = { Text("Factura B" + (preview?.let { " · Pedido #${it.purchaseNumber}" } ?: "")) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -51,6 +51,7 @@ fun InvoiceDialog(orderId: String, service: BillingService, onClose: () -> Unit)
                 if (preview != null) {
                     Text("Consumidor final · CUIT emisor ${preview.issuerCuit}", color = Zinc300)
                     Text(EscPosTicketRenderer.formatMoney(preview.total.toDouble()), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text("IVA incluido (21 %): ${EscPosTicketRenderer.formatMoney(preview.vatAmount.toDouble())}", color = Zinc300)
                     if (preview.environment == "dev") {
                         Text("PRUEBA · Sin validez fiscal", color = Amber400, fontWeight = FontWeight.Bold)
                     }
@@ -107,9 +108,9 @@ fun InvoiceDialog(orderId: String, service: BillingService, onClose: () -> Unit)
                 }) {
                     Text(when {
                         preview.status != "ready" && preview.environment == "dev" -> "Reintentar simulación"
-                        preview.status != "ready" -> "Reintentar emisión de factura C"
-                        preview.environment == "dev" -> "Simular factura C"
-                        else -> "Emitir factura C"
+                        preview.status != "ready" -> "Reintentar emisión de factura B"
+                        preview.environment == "dev" -> "Simular factura B"
+                        else -> "Emitir factura B"
                     })
                 }
             } else if (preview == null || preview.status == "pending") {

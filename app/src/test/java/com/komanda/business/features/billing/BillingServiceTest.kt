@@ -13,7 +13,7 @@ import retrofit2.Response
 import java.io.IOException
 
 class BillingServiceTest {
-    private val preview = InvoiceResponse("chosen", "42", "ready", "299.99", "ARS", "20111111112", "dev", "C")
+    private val preview = InvoiceResponse("chosen", "42", "ready", "299.99", "ARS", "20111111112", "dev", "B", "52.06")
     private val approved = preview.copy(
         status = "approved",
         invoice = AuthorizedInvoice(
@@ -31,11 +31,11 @@ class BillingServiceTest {
             }
             override suspend fun createInvoice(tenantId: String, orderId: String, body: CreateInvoiceRequest): Response<InvoiceResponse> {
                 calls.add("POST $tenantId $orderId")
-                assertEquals(CreateInvoiceRequest(true, "chosen", "299.99", "20111111112", "ready", "dev", "C", "FINAL"), body)
+                assertEquals(CreateInvoiceRequest(true, "chosen", "299.99", "52.06", "20111111112", "ready", "dev", "B", "FINAL"), body)
                 val payload = Moshi.Builder().build().adapter(CreateInvoiceRequest::class.java).toJson(body)
                 assertTrue(payload.contains("\"confirmed\":true"))
                 assertTrue(payload.contains("\"expectedOrderId\":\"chosen\""))
-                assertTrue(payload.contains("\"invoiceType\":\"C\""))
+                assertTrue(payload.contains("\"invoiceType\":\"B\""))
                 return Response.success(approved)
             }
         }
@@ -44,7 +44,7 @@ class BillingServiceTest {
         assertTrue(service.consult("other") is BillingResult.Error)
         assertEquals(listOf("GET my-shop chosen", "GET my-shop other"), calls)
         for (blocked in listOf(approved, preview.copy(status = "pending"), preview.copy(status = "rejected"),
-            preview.copy(invoiceType = "B"), preview.copy(environment = "unknown"))) {
+            preview.copy(invoiceType = "C"), preview.copy(environment = "unknown"))) {
             assertTrue(service.confirm("chosen", blocked) is BillingResult.Error)
         }
         assertTrue(service.confirm("other", preview) is BillingResult.Error)
@@ -105,7 +105,8 @@ class BillingServiceTest {
             assertFalse(text.contains(excluded))
         }
         assertTrue(text.contains("PRUEBA SIN VALIDEZ FISCAL"))
-        assertTrue(text.contains("FACTURA C"))
+        assertTrue(text.contains("FACTURA B"))
+        assertTrue(text.contains("IVA contenido: $52,06"))
         assertTrue(text.contains("00002"))
         assertTrue(text.contains(approved.invoice!!.cae))
         assertTrue(text.contains(approved.invoice.qrData))

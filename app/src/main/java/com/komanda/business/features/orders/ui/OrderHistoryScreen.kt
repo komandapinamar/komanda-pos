@@ -347,7 +347,7 @@ private fun HistoryDialog(
                         } else {
                             if (billingService != null && order.paymentStatus in listOf("paid", "refunded")) {
                                 OutlinedButton(onClick = { billing = true }, enabled = !sending, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Factura C")
+                                    Text("Factura B")
                                 }
                             }
                             Text("Cambios de estado", fontWeight = FontWeight.SemiBold)

@@ -196,10 +196,11 @@ data class CreateInvoiceRequest(
     val confirmed: Boolean,
     val expectedOrderId: String,
     val expectedTotal: String,
+    val expectedVatAmount: String,
     val expectedIssuerCuit: String,
     val expectedStatus: String,
     val environment: String,
-    val invoiceType: String = "C",
+    val invoiceType: String = "B",
     val docType: String = "FINAL"
 )
 
@@ -213,6 +214,7 @@ data class InvoiceResponse(
     val issuerCuit: String,
     val environment: String,
     val invoiceType: String,
+    val vatAmount: String,
     val invoice: AuthorizedInvoice? = null
 ) {
     val canConfirm: Boolean

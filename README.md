@@ -55,13 +55,13 @@ El entorno de GitHub `raspberry-pi` limita la firma a `main` y contiene `PI_KEYS
 `PI_STORE_PASSWORD` y `PI_LINEAGE_BASE64` (prueba de rotación de firma). Conservá una
 copia privada de esos archivos. El flujo de Play y las variantes normales siguen separados.
 
-## Factura C a consumidor final
+## Factura B a consumidor final
 
-En el tablero o el historial, abrí un pedido cobrado y tocá **Factura C**.
-Revisá el número del pedido, el CUIT emisor y el importe. **Cancelar** cierra la
-vista previa. En producción, tanto **Emitir factura C** como **Reintentar emisión de
-factura C** pueden emitir una factura real. En desarrollo los botones dicen
-**Simular factura C** y **Reintentar simulación**. La copia de prueba indica
+En el tablero o el historial, abrí un pedido cobrado y tocá **Factura B**.
+Revisá el número del pedido, el CUIT emisor, el total y el IVA del 21 % ya incluido en ese total. **Cancelar** cierra la
+vista previa. En producción, tanto **Emitir factura B** como **Reintentar emisión de
+factura B** pueden emitir una factura real. En desarrollo los botones dicen
+**Simular factura B** y **Reintentar simulación**. La copia de prueba indica
 que carece de validez fiscal.
 
 Al aprobarse, podés abrir el PDF o imprimir una copia en la impresora de mostrador.

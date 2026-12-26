@@ -381,6 +381,7 @@ object EscPosTicketRenderer {
         stream.write(CMD_BOLD_ON)
         if (fiscal.sandbox) writeText(stream, "PRUEBA SIN VALIDEZ FISCAL\n")
         writeText(stream, "FACTURA ${fiscal.invoiceType} - CONSUMIDOR FINAL\n")
+        fiscal.vatAmount?.let { writeText(stream, "IVA contenido: ${formatMoney(it.toDouble())}\n") }
         fiscal.issuerCuit?.let { writeText(stream, "CUIT $it\n") }
         fiscal.invoiceDate?.let { writeText(stream, "Fecha de emision $it\n") }
         stream.write(CMD_BOLD_OFF)

@@ -38,6 +38,7 @@ class BillingService(
                     confirmed = true,
                     expectedOrderId = preview.orderId,
                     expectedTotal = preview.total,
+                    expectedVatAmount = preview.vatAmount,
                     expectedIssuerCuit = preview.issuerCuit,
                     expectedStatus = preview.status,
                     environment = preview.environment
@@ -47,9 +48,11 @@ class BillingService(
     }
 
     private fun valid(data: InvoiceResponse, orderId: String) =
-        data.orderId == orderId && data.invoiceType == "C" && data.currency == "ARS" &&
+        data.orderId == orderId && data.invoiceType == "B" && data.currency == "ARS" &&
             data.environment in listOf("dev", "prod") && data.issuerCuit.matches(Regex("[0-9]{11}")) &&
-            data.total.toBigDecimalOrNull()?.signum() == 1 &&
+            data.total.toBigDecimalOrNull()?.let { total ->
+                total.signum() == 1 && data.vatAmount.toBigDecimalOrNull()?.let { it.signum() >= 0 && it < total } == true
+            } == true &&
             (data.status == "approved") == (data.invoice != null)
 
     private suspend fun request(orderId: String, fetch: suspend () -> Response<InvoiceResponse>): BillingResult {
@@ -89,7 +92,7 @@ class BillingService(
                 invoiceType = data.invoiceType, pointOfSale = invoice.pointOfSale, invoiceNumber = invoice.invoiceNumber,
                 cae = invoice.cae, caeDueDate = invoice.caeDueDate, qrData = invoice.qrData,
                 issuerCuit = data.issuerCuit, invoiceDate = invoice.invoiceDate, pdfUrl = invoice.pdfUrl,
-                sandbox = data.environment == "dev"
+                vatAmount = data.vatAmount, sandbox = data.environment == "dev"
             )
             printCounter(order.toTicketPayload(tenantName, copies = 1).copy(
                 fiscalInfo = fiscal,
