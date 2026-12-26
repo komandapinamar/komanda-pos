@@ -13,6 +13,7 @@ import com.komanda.business.core.network.KomandaApi
 import com.komanda.business.core.network.SseOrderEventListener
 import com.komanda.business.features.orders.OrderManager
 import com.komanda.business.ui.theme.KomandaTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import retrofit2.Retrofit
@@ -29,15 +30,19 @@ class KitchenModeTest {
             api = Retrofit.Builder().baseUrl(server).build().create(KomandaApi::class.java),
             sseListener = SseOrderEventListener(server, "test")
         )
+        val visibility = mutableListOf<Boolean>()
         compose.setContent {
+            var showingDashboard by remember { mutableStateOf(true) }
             var kitchenMode by remember { mutableStateOf(false) }
+            if (!showingDashboard) return@setContent
             KomandaTheme {
                 OrdersDashboardScreen(
                     orderManager = manager,
                     kitchenMode = kitchenMode,
                     onKitchenModeChange = { kitchenMode = it },
+                    onVisibilityChange = { visibility.add(it) },
                     onNavigateToPos = { error("No debe abrir la caja") },
-                    onOpenHistory = { error("No debe abrir el historial") },
+                    onOpenHistory = { showingDashboard = false },
                     onOpenBackoffice = { error("No debe abrir el backoffice") }
                 )
             }
@@ -52,6 +57,7 @@ class KitchenModeTest {
         compose.onNodeWithText("Historial").assertDoesNotExist()
         compose.onNodeWithContentDescription("Abrir backoffice").assertDoesNotExist()
         compose.onNodeWithContentDescription("Refrescar").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf(true), visibility) }
 
         compose.onNodeWithText("Salir del modo cocina").assertIsDisplayed().performClick()
         compose.onNodeWithText("Tickets en cocina").assertDoesNotExist()
@@ -59,5 +65,8 @@ class KitchenModeTest {
         compose.onNodeWithText("Historial").assertExists()
         compose.onNodeWithText("Crear pedido directo").assertExists()
         compose.onNodeWithContentDescription("Abrir backoffice").assertExists()
+        compose.runOnIdle { assertEquals(listOf(true), visibility) }
+        compose.onNodeWithText("Historial").performClick()
+        compose.runOnIdle { assertEquals(listOf(true, false), visibility) }
     }
 }

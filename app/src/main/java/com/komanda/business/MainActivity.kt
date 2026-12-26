@@ -361,16 +361,12 @@ class MainActivity : ComponentActivity() {
                                         bars.hide(WindowInsetsCompat.Type.systemBars())
                                         onDispose { bars.show(WindowInsetsCompat.Type.statusBars()) }
                                     }
-                                } else {
-                                    DisposableEffect(Unit) {
-                                        dashboardVisible = true
-                                        onDispose { dashboardVisible = false }
-                                    }
                                 }
                                 OrdersDashboardScreen(
                                     orderManager = orderMgr,
                                     kitchenMode = kitchenMode,
                                     onKitchenModeChange = { kitchenMode = it },
+                                    onVisibilityChange = { dashboardVisible = it },
                                     billingService = billingSvc,
                                     tenantName = session.tenantName.ifBlank { null },
                                     onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },

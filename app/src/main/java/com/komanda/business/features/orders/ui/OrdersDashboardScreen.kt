@@ -49,6 +49,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -99,6 +100,7 @@ fun OrdersDashboardScreen(
     orderManager: OrderManager,
     kitchenMode: Boolean,
     onKitchenModeChange: (Boolean) -> Unit,
+    onVisibilityChange: (Boolean) -> Unit,
     billingService: BillingService? = null,
     onNavigateToPos: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -106,6 +108,11 @@ fun OrdersDashboardScreen(
     tenantName: String? = null,
     onCollectCash: ((AdminDashboardOrder) -> Unit)? = null
 ) {
+    DisposableEffect(onVisibilityChange) {
+        onVisibilityChange(true)
+        onDispose { onVisibilityChange(false) }
+    }
+
     val orders by orderManager.orders.collectAsState()
     val snapshotState by orderManager.snapshotState.collectAsState()
     val transitioningOrderId by orderManager.transitioningOrderId.collectAsState()
