@@ -17,6 +17,39 @@ import java.util.concurrent.CopyOnWriteArrayList
 class InvoiceDialogTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun retryMakesTheEnvironmentExplicitAndWaitsForConfirmation() {
+        var environment by mutableStateOf("dev")
+        val preview = InvoiceResponse("order", "42", "uncertain", "1200.00", "ARS", "20111111112", "dev", "C")
+        val posts = CopyOnWriteArrayList<CreateInvoiceRequest>()
+        val api = Proxy.newProxyInstance(
+            KomandaApi::class.java.classLoader, arrayOf(KomandaApi::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "getInvoice" -> Response.success(preview.copy(environment = environment))
+                "createInvoice" -> {
+                    posts.add(args!![2] as CreateInvoiceRequest)
+                    Response.success(preview.copy(environment = environment, status = "pending"))
+                }
+                else -> error(method.name)
+            }
+        } as KomandaApi
+        compose.setContent {
+            KomandaTheme {
+                val service = remember(environment) { BillingService(api, "shop", "Prueba") { error("Unexpected print") } }
+                InvoiceDialog("order", service) {}
+            }
+        }
+        compose.onNodeWithText("Reintentar simulación").assertExists()
+        compose.runOnIdle { environment = "prod" }
+        compose.onNodeWithText("Reintentar simulación").assertDoesNotExist()
+        assertEquals(0, posts.size)
+        compose.onNodeWithText("Reintentar emisión de factura C").performClick()
+        compose.onNodeWithText("Consultar estado").assertExists()
+        assertEquals("prod", posts.single().environment)
+        assertEquals("order", posts.single().expectedOrderId)
+        assertEquals("uncertain", posts.single().expectedStatus)
+    }
+
     @Test fun cancellingDoesNotBillAndReopeningAnApprovalDoesNotBillAgain() {
         val preview = InvoiceResponse("order", "42", "ready", "1200.00", "ARS", "20111111112", "dev", "C")
         val issued = preview.copy(status = "approved", invoice = AuthorizedInvoice(

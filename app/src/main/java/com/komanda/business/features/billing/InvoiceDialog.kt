@@ -102,11 +102,12 @@ fun InvoiceDialog(orderId: String, service: BillingService, onClose: () -> Unit)
                 Button(enabled = !busy, onClick = {
                     if (!busy) {
                         busy = true
-                        scope.launch { show(service.confirm(preview)) }
+                        scope.launch { show(service.confirm(orderId, preview)) }
                     }
                 }) {
                     Text(when {
-                        preview.status != "ready" -> "Reintentar esta solicitud"
+                        preview.status != "ready" && preview.environment == "dev" -> "Reintentar simulación"
+                        preview.status != "ready" -> "Reintentar emisión de factura C"
                         preview.environment == "dev" -> "Simular factura C"
                         else -> "Emitir factura C"
                     })

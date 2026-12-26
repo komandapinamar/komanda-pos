@@ -1,6 +1,7 @@
 package com.komanda.business.features.billing
 
 import com.komanda.business.core.model.FiscalInvoiceData
+import com.komanda.business.core.model.TicketCustomer
 import com.komanda.business.core.model.TicketPayload
 import com.komanda.business.core.network.CreateInvoiceRequest
 import com.komanda.business.core.network.InvoiceResponse
@@ -26,15 +27,16 @@ class BillingService(
 
     suspend fun consult(orderId: String) = request(orderId) { api.getInvoice(tenantId, orderId) }
 
-    suspend fun confirm(preview: InvoiceResponse): BillingResult {
-        if (!preview.canConfirm || !valid(preview, preview.orderId)) {
+    suspend fun confirm(orderId: String, preview: InvoiceResponse): BillingResult {
+        if (!preview.canConfirm || !valid(preview, orderId)) {
             return BillingResult.Error("Volvé a consultar la factura de este pedido.")
         }
-        return request(preview.orderId) {
+        return request(orderId) {
             api.createInvoice(
-                tenantId, preview.orderId,
+                tenantId, orderId,
                 CreateInvoiceRequest(
                     confirmed = true,
+                    expectedOrderId = preview.orderId,
                     expectedTotal = preview.total,
                     expectedIssuerCuit = preview.issuerCuit,
                     expectedStatus = preview.status,
@@ -75,10 +77,12 @@ class BillingService(
     }
 
     suspend fun print(data: InvoiceResponse): PrintResult {
-        val invoice = data.invoice ?: return PrintResult.Error("NOT_APPROVED", "Falta la autorización.")
+        val invoice = data.invoice?.takeIf { valid(data, data.orderId) }
+            ?: return PrintResult.Error("NOT_APPROVED", "Falta la autorización.")
         return try {
             val order = api.getOrder(tenantId, data.orderId).body()?.toDashboardOrder()
-            if (order == null || order.id != data.orderId || order.total != data.total || order.currency != data.currency) {
+            if (order == null || order.id != data.orderId || order.purchaseNumber != data.purchaseNumber ||
+                order.total != data.total || order.currency != data.currency) {
                 return PrintResult.Error("ORDER_CHANGED", "No se pudo verificar el pedido para imprimir.")
             }
             val fiscal = FiscalInvoiceData(
@@ -87,7 +91,12 @@ class BillingService(
                 issuerCuit = data.issuerCuit, invoiceDate = invoice.invoiceDate, pdfUrl = invoice.pdfUrl,
                 sandbox = data.environment == "dev"
             )
-            printCounter(order.toTicketPayload(tenantName, copies = 1).copy(fiscalInfo = fiscal))
+            printCounter(order.toTicketPayload(tenantName, copies = 1).copy(
+                fiscalInfo = fiscal,
+                customer = TicketCustomer(name = "Consumidor final"),
+                notes = null,
+                pickupPin = null
+            ))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

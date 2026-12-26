@@ -262,7 +262,9 @@ object EscPosTicketRenderer {
         stream.write(CMD_BOLD_ON)
         writeText(stream, "Total: ${formatMoney(payload.summary.total, payload.currency)}\n")
         stream.write(CMD_BOLD_OFF)
-        writeText(stream, "Estado: ${getStatusLabel(payload.source)}\n")
+        if (payload.fiscalInfo == null) {
+            writeText(stream, "Estado: ${getStatusLabel(payload.source)}\n")
+        }
         writeRule(stream)
 
         // AFIP Fiscal QR / Data if present
@@ -272,7 +274,7 @@ object EscPosTicketRenderer {
 
         // Standardized Pickup Code Block for Counter
         val codeToDisplay = payload.pickupPin?.takeIf { it.isNotBlank() } ?: payload.purchaseNumber?.takeIf { it.isNotBlank() }
-        if (!codeToDisplay.isNullOrBlank()) {
+        if (payload.fiscalInfo == null && !codeToDisplay.isNullOrBlank()) {
             writeRule(stream)
             stream.write(CMD_ALIGN_CENTER)
             stream.write(CMD_BOLD_ON)

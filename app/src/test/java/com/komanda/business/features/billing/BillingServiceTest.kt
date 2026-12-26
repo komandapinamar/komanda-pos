@@ -31,9 +31,10 @@ class BillingServiceTest {
             }
             override suspend fun createInvoice(tenantId: String, orderId: String, body: CreateInvoiceRequest): Response<InvoiceResponse> {
                 calls.add("POST $tenantId $orderId")
-                assertEquals(CreateInvoiceRequest(true, "299.99", "20111111112", "ready", "dev", "C", "FINAL"), body)
+                assertEquals(CreateInvoiceRequest(true, "chosen", "299.99", "20111111112", "ready", "dev", "C", "FINAL"), body)
                 val payload = Moshi.Builder().build().adapter(CreateInvoiceRequest::class.java).toJson(body)
                 assertTrue(payload.contains("\"confirmed\":true"))
+                assertTrue(payload.contains("\"expectedOrderId\":\"chosen\""))
                 assertTrue(payload.contains("\"invoiceType\":\"C\""))
                 return Response.success(approved)
             }
@@ -44,9 +45,10 @@ class BillingServiceTest {
         assertEquals(listOf("GET my-shop chosen", "GET my-shop other"), calls)
         for (blocked in listOf(approved, preview.copy(status = "pending"), preview.copy(status = "rejected"),
             preview.copy(invoiceType = "B"), preview.copy(environment = "unknown"))) {
-            assertTrue(service.confirm(blocked) is BillingResult.Error)
+            assertTrue(service.confirm("chosen", blocked) is BillingResult.Error)
         }
-        assertEquals(BillingResult.Success(approved), service.confirm(preview))
+        assertTrue(service.confirm("other", preview) is BillingResult.Error)
+        assertEquals(BillingResult.Success(approved), service.confirm("chosen", preview))
         assertEquals(listOf("GET my-shop chosen", "GET my-shop other", "POST my-shop chosen"), calls)
     }
 
@@ -60,7 +62,7 @@ class BillingServiceTest {
             override suspend fun getInvoice(tenantId: String, orderId: String) = Response.success(approved)
         }
         val service = BillingService(api, "shop", "Shop") { error("Unexpected print") }
-        val error = service.confirm(preview) as BillingResult.Error
+        val error = service.confirm("chosen", preview) as BillingResult.Error
         assertFalse(error.message.contains("private"))
         assertEquals(BillingResult.Success(approved), service.consult("chosen"))
         assertEquals(1, attempts)
@@ -74,6 +76,9 @@ class BillingServiceTest {
                 assertEquals("chosen", orderId)
                 return Response.success(TenantOrderResponse(
                     id = orderId, purchaseNumber = "42", fulfillmentStatus = "delivered", paymentStatus = "paid",
+                    source = "admin_direct", pickupPin = "8246", notes = "Llamar al entregar",
+                    customer = mapOf("name" to "Cliente reservado", "phone" to "1122334455"),
+                    lines = listOf(TenantOrderLineResponse(name = "Tostado", lineTotal = "299.99")),
                     total = "299.99", createdAt = "2026-12-20T13:30:00Z", updatedAt = "2026-12-20T13:30:00Z"
                 ))
             }
@@ -85,11 +90,20 @@ class BillingServiceTest {
             if (prints.size == 1) PrintResult.Error("OFFLINE", "Sin papel") else PrintResult.Success
         }
         assertTrue(service.print(preview) is PrintResult.Error)
+        assertTrue(service.print(approved.copy(status = "pending")) is PrintResult.Error)
+        assertTrue(service.print(approved.copy(purchaseNumber = "43")) is PrintResult.Error)
         assertTrue(prints.isEmpty())
         assertTrue(service.print(approved) is PrintResult.Error)
         assertEquals(PrintResult.Success, service.print(approved))
         assertEquals(prints.first(), prints.last())
         val text = String(EscPosTicketRenderer.renderCounterTicket(prints.first()), Charsets.ISO_8859_1)
+        assertTrue(text.contains("Compra #42"))
+        assertTrue(text.contains("1 x Tostado"))
+        assertTrue(text.contains("Total: $299,99"))
+        assertTrue(text.contains("Consumidor final"))
+        for (excluded in listOf("COBRAR EN CAJA", "CODIGO DE RETIRO", "8246", "Cliente reservado", "1122334455", "Llamar al entregar")) {
+            assertFalse(text.contains(excluded))
+        }
         assertTrue(text.contains("PRUEBA SIN VALIDEZ FISCAL"))
         assertTrue(text.contains("FACTURA C"))
         assertTrue(text.contains("00002"))

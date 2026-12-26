@@ -59,13 +59,16 @@ copia privada de esos archivos. El flujo de Play y las variantes normales siguen
 
 En el tablero o el historial, abrí un pedido cobrado y tocá **Factura C**.
 Revisá el número del pedido, el CUIT emisor y el importe. **Cancelar** cierra la
-vista previa. Solo **Emitir factura C** solicita una factura real. En desarrollo
-el botón dice **Simular factura C** y la copia indica que carece de validez fiscal.
+vista previa. En producción, tanto **Emitir factura C** como **Reintentar emisión de
+factura C** pueden emitir una factura real. En desarrollo los botones dicen
+**Simular factura C** y **Reintentar simulación**. La copia de prueba indica
+que carece de validez fiscal.
 
 Al aprobarse, podés abrir el PDF o imprimir una copia en la impresora de mostrador.
-Si se corta la conexión, consultá el estado en el mismo pedido. Cuando corresponda,
-**Reintentar esta solicitud** conserva la clave del primer intento. Una reimpresión
-nunca solicita otra factura. El botón **Ticket** mantiene la impresión interna.
+Si se corta la conexión, consultá el estado en el mismo pedido. El reintento conserva
+la clave del primer intento. Una reimpresión nunca solicita otra factura.
+La copia omite el PIN de retiro, los datos de contacto y las instrucciones de cobro.
+El botón **Ticket** mantiene la impresión interna.
 
 ## Modo cocina
 

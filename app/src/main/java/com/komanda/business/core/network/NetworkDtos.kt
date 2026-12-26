@@ -194,6 +194,7 @@ data class CatalogResponse<T>(
 @JsonClass(generateAdapter = true)
 data class CreateInvoiceRequest(
     val confirmed: Boolean,
+    val expectedOrderId: String,
     val expectedTotal: String,
     val expectedIssuerCuit: String,
     val expectedStatus: String,
