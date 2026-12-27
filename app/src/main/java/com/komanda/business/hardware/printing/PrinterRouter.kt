@@ -100,6 +100,13 @@ class PrinterRouter(
         dispatchToPrinters(payload, unprintedTargets, eventDesc = "DIRECT_POS_ORDER")
     }
 
+    suspend fun printInvoice(payload: TicketPayload): PrintResult = withContext(Dispatchers.IO) {
+        val counter = printers.value.firstOrNull { it.role == PrinterRole.COUNTER }
+            ?: return@withContext PrintResult.Error("NO_COUNTER", "No hay impresora de mostrador.")
+        val bytes = EscPosTicketRenderer.renderCounterTicket(payload.copy(copies = 1))
+        getDriverForConfig(counter).printRaw(bytes)
+    }
+
     private fun getHeaderLogoForPayload(payload: TicketPayload): Bitmap? {
         if (payload.tenant.trim().equals("Refill", ignoreCase = true)) {
             return try {

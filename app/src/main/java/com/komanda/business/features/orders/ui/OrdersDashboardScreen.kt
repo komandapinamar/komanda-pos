@@ -73,6 +73,7 @@ import com.komanda.business.core.model.KitchenProductAggregate
 import com.komanda.business.core.model.OrderStatuses
 import com.komanda.business.core.network.ConnectionState
 import com.komanda.business.features.billing.BillingService
+import com.komanda.business.features.billing.InvoiceDialog
 import com.komanda.business.features.orders.CollectCashResult
 import com.komanda.business.features.orders.OrderManager
 import com.komanda.business.features.orders.RefundCashResult
@@ -150,6 +151,11 @@ fun OrdersDashboardScreen(
             onExit = { onKitchenModeChange(false) }
         )
         return
+    }
+
+    var invoiceOrderId by remember(billingService) { mutableStateOf<String?>(null) }
+    invoiceOrderId?.let { orderId ->
+        if (billingService != null) InvoiceDialog(orderId, billingService) { invoiceOrderId = null }
     }
 
     val connectionState by orderManager.connectionState.collectAsState()
@@ -409,13 +415,8 @@ fun OrdersDashboardScreen(
                                         onPrint = {
                                             orderToPrint = order
                                         },
-                                        onInvoice = {
-                                            billingService?.let { bs ->
-                                                scope.launch {
-                                                    // todo: por que seria demo?
-                                                    bs.invoiceOrder("demo", order)
-                                                }
-                                            }
+                                        onInvoice = if (billingService == null) null else {
+                                            { invoiceOrderId = order.id }
                                         },
                                     )
                                 }
@@ -936,7 +937,7 @@ fun AdminDashboardOrderCard(
     isTransitioning: Boolean,
     onTransition: () -> Unit,
     onPrint: () -> Unit,
-    onInvoice: () -> Unit,
+    onInvoice: (() -> Unit)?,
     onCollectCash: () -> Unit = {},
     onVoidUnpaid: () -> Unit = {},
     onRefundCash: () -> Unit = {}
@@ -1228,16 +1229,18 @@ fun AdminDashboardOrderCard(
                             Text("Ticket", fontSize = 12.sp, color = Zinc300)
                         }
 
-                        OutlinedButton(
-                            onClick = onInvoice,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, KomandaTokens.Border),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Icon(Icons.Default.Receipt, contentDescription = "AFIP", tint = Zinc300, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("AFIP", fontSize = 12.sp, color = Zinc300)
+                        if (onInvoice != null && order.paymentStatus == "paid" && order.status != OrderStatuses.CANCELLED) {
+                            OutlinedButton(
+                                onClick = onInvoice,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, KomandaTokens.Border),
+                                colors = ButtonDefaults.outlinedButtonColors(containerColor = KomandaTokens.SurfacePill),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(Icons.Default.Receipt, contentDescription = null, tint = Zinc300, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Factura B", fontSize = 12.sp, color = Zinc300)
+                            }
                         }
 
                     }

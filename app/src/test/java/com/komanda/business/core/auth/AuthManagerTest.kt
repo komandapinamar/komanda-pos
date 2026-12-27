@@ -115,6 +115,9 @@ class FakeKomandaApi : KomandaApi {
     ): Response<CatalogItemDto> =
         Response.error(500, "Unused".toResponseBody("application/json".toMediaType()))
 
+    override suspend fun getInvoice(tenantId: String, orderId: String): Response<InvoiceResponse> =
+        Response.error(404, "Not found".toResponseBody("application/json".toMediaType()))
+
     override suspend fun createInvoice(
         tenantId: String,
         orderId: String,

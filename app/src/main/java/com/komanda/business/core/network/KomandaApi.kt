@@ -107,6 +107,12 @@ interface KomandaApi {
         @Body body: CreateCatalogItemRequest
     ): Response<CatalogItemDto>
 
+    @GET("/api/v1/tenants/{tenantId}/orders/{orderId}/invoice")
+    suspend fun getInvoice(
+        @Path("tenantId") tenantId: String,
+        @Path("orderId") orderId: String
+    ): Response<InvoiceResponse>
+
     @POST("/api/v1/tenants/{tenantId}/orders/{orderId}/invoice")
     suspend fun createInvoice(
         @Path("tenantId") tenantId: String,

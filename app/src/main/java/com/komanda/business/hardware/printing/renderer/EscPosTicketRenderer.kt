@@ -262,7 +262,9 @@ object EscPosTicketRenderer {
         stream.write(CMD_BOLD_ON)
         writeText(stream, "Total: ${formatMoney(payload.summary.total, payload.currency)}\n")
         stream.write(CMD_BOLD_OFF)
-        writeText(stream, "Estado: ${getStatusLabel(payload.source)}\n")
+        if (payload.fiscalInfo == null) {
+            writeText(stream, "Estado: ${getStatusLabel(payload.source)}\n")
+        }
         writeRule(stream)
 
         // AFIP Fiscal QR / Data if present
@@ -272,7 +274,7 @@ object EscPosTicketRenderer {
 
         // Standardized Pickup Code Block for Counter
         val codeToDisplay = payload.pickupPin?.takeIf { it.isNotBlank() } ?: payload.purchaseNumber?.takeIf { it.isNotBlank() }
-        if (!codeToDisplay.isNullOrBlank()) {
+        if (payload.fiscalInfo == null && !codeToDisplay.isNullOrBlank()) {
             writeRule(stream)
             stream.write(CMD_ALIGN_CENTER)
             stream.write(CMD_BOLD_ON)
@@ -377,14 +379,23 @@ object EscPosTicketRenderer {
         writeRule(stream)
         stream.write(CMD_ALIGN_CENTER)
         stream.write(CMD_BOLD_ON)
-        writeText(stream, "COMPROBANTE FACTURA ${fiscal.invoiceType}\n")
+        if (fiscal.sandbox) writeText(stream, "PRUEBA SIN VALIDEZ FISCAL\n")
+        writeText(stream, "FACTURA ${fiscal.invoiceType} - CONSUMIDOR FINAL\n")
+        fiscal.vatAmount?.let { writeText(stream, "IVA contenido: ${formatMoney(it.toDouble())}\n") }
+        fiscal.issuerCuit?.let { writeText(stream, "CUIT $it\n") }
+        fiscal.invoiceDate?.let { writeText(stream, "Fecha de emision $it\n") }
         stream.write(CMD_BOLD_OFF)
-        writeText(stream, "P.V. ${fiscal.pointOfSale.toString().padStart(4, '0')} - Nro ${fiscal.invoiceNumber.toString().padStart(8, '0')}\n")
+        writeText(stream, "P.V. ${fiscal.pointOfSale.toString().padStart(5, '0')} - Nro ${fiscal.invoiceNumber.toString().padStart(8, '0')}\n")
         writeText(stream, "CAE: ${fiscal.cae}\n")
         writeText(stream, "Vto. CAE: ${fiscal.caeDueDate}\n")
 
         fiscal.qrData?.let { qr ->
+            writeText(stream, "Validacion ARCA\n")
             writeQrCode(stream, qr)
+        }
+        fiscal.pdfUrl?.let { url ->
+            writeText(stream, "Descarga tu factura en PDF\n")
+            writeQrCode(stream, url)
         }
         writeRule(stream)
     }

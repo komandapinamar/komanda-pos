@@ -34,6 +34,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.komanda.business.core.model.AdminDashboardOrder
 import com.komanda.business.core.model.OrderStatuses
 import com.komanda.business.core.network.HistoryOrder
+import com.komanda.business.features.billing.BillingService
+import com.komanda.business.features.billing.InvoiceDialog
 import com.komanda.business.features.orders.OrderManager
 import com.komanda.business.features.orders.RevertResult
 import com.komanda.business.ui.theme.*
@@ -76,7 +78,12 @@ private fun HistoryOrder.amount(): String {
 }
 
 @Composable
-fun OrderHistoryScreen(orderManager: OrderManager, tenantName: String, onBack: () -> Unit) {
+fun OrderHistoryScreen(
+    orderManager: OrderManager,
+    tenantName: String,
+    onBack: () -> Unit,
+    billingService: BillingService? = null
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var revision by remember { mutableIntStateOf(0) }
@@ -208,7 +215,7 @@ fun OrderHistoryScreen(orderManager: OrderManager, tenantName: String, onBack: (
     }
 
     selected?.let { order ->
-        HistoryDialog(order, sending, onClose = { selected = null }) { reason ->
+        HistoryDialog(order, sending, billingService, onClose = { selected = null }) { reason ->
             if (!sending) {
                 sending = true
                 scope.launch {
@@ -277,9 +284,15 @@ private fun HistoryCard(order: HistoryOrder, onClick: () -> Unit) {
 private fun HistoryDialog(
     order: HistoryOrder,
     sending: Boolean,
+    billingService: BillingService?,
     onClose: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
+    var billing by remember(order, billingService) { mutableStateOf(false) }
+    if (billing && billingService != null) {
+        InvoiceDialog(order.id, billingService) { billing = false }
+        return
+    }
     var confirming by remember(order) { mutableStateOf(false) }
     var reason by remember(order) { mutableStateOf("") }
     val target = order.revert
@@ -332,6 +345,11 @@ private fun HistoryDialog(
                                 ) { Text(text) }
                             }
                         } else {
+                            if (billingService != null && order.paymentStatus in listOf("paid", "refunded")) {
+                                OutlinedButton(onClick = { billing = true }, enabled = !sending, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Factura B")
+                                }
+                            }
                             Text("Cambios de estado", fontWeight = FontWeight.SemiBold)
                             if (order.changes.isEmpty()) Text("Sin cambios registrados.", color = Zinc400)
                             order.changes.asReversed().forEach { change ->

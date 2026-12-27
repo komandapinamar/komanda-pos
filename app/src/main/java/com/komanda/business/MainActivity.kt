@@ -343,12 +343,12 @@ class MainActivity : ComponentActivity() {
                             ).also { activePosManager = it }
                         }
 
-                        val billingSvc = remember(session.tenantId, currentBaseUrl) {
+                        val billingSvc = remember(session.tenantId, session.token, currentBaseUrl) {
                             BillingService(
                                 api = api,
-                                printerRouter = printerRouter,
+                                tenantId = session.tenantId,
                                 tenantName = session.tenantName,
-                                baseUrl = currentBaseUrl
+                                printCounter = printerRouter::printInvoice
                             ).also { activeBillingService = it }
                         }
 
@@ -376,6 +376,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Screen.ORDER_HISTORY -> OrderHistoryScreen(
                                 orderManager = orderMgr,
+                                billingService = billingSvc,
                                 tenantName = session.tenantName,
                                 onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
                             )

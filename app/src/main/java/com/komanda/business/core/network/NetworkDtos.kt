@@ -193,19 +193,43 @@ data class CatalogResponse<T>(
 
 @JsonClass(generateAdapter = true)
 data class CreateInvoiceRequest(
-    val invoiceType: String = "B", // "A", "B", "C"
-    val docType: String = "DNI", // "DNI", "CUIT", "FINAL"
-    val docNumber: String? = null
+    val confirmed: Boolean,
+    val expectedOrderId: String,
+    val expectedTotal: String,
+    val expectedVatAmount: String,
+    val expectedIssuerCuit: String,
+    val expectedStatus: String,
+    val environment: String,
+    val invoiceType: String = "B",
+    val docType: String = "FINAL"
 )
 
 @JsonClass(generateAdapter = true)
 data class InvoiceResponse(
+    val orderId: String,
+    val purchaseNumber: String,
+    val status: String,
+    val total: String,
+    val currency: String,
+    val issuerCuit: String,
+    val environment: String,
     val invoiceType: String,
+    val vatAmount: String,
+    val invoice: AuthorizedInvoice? = null
+) {
+    val canConfirm: Boolean
+        get() = status in listOf("ready", "failed", "uncertain") && invoice == null
+}
+
+@JsonClass(generateAdapter = true)
+data class AuthorizedInvoice(
     val pointOfSale: Int,
     val invoiceNumber: Long,
+    val invoiceDate: String,
     val cae: String,
     val caeDueDate: String,
-    val qrData: String
+    val qrData: String,
+    val pdfUrl: String? = null
 )
 
 @JsonClass(generateAdapter = true)
