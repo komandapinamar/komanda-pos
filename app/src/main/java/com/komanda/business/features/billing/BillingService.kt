@@ -64,6 +64,7 @@ class BillingService(
             } else {
                 val code = response.errorBody()?.use { body -> runCatching { problem.fromJson(body.source())?.code }.getOrNull() }
                 BillingResult.Error(when {
+                    code == "INVOICE_POINT_BUSY" -> "Hay otra factura pendiente en este punto de venta. Revisala en el historial antes de continuar."
                     code == "RECEIVER_ID_REQUIRED" -> "El importe requiere identificar al consumidor."
                     code == "INVOICE_PREVIEW_CHANGED" -> "El pedido cambió. Revisá los datos antes de confirmar."
                     response.code() == 409 -> "No se puede facturar este pedido. Revisá el pago y el importe."
