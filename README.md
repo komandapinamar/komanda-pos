@@ -39,8 +39,11 @@ posteriores de este canal. La edición de Google Play tiene otra firma.
 
 Con el POS en primer plano, la app consulta el canal al abrirse y cada 15 minutos.
 Para instalar espera tres minutos sin interacción en el inicio de sesión o en el
-tablero sin pedidos activos, transiciones ni carrito. Verifica la descarga y vuelve a
-comprobar el uso del POS antes de actualizarlo. Android reinicia la app al reemplazarla
+tablero, incluido el modo cocina. El tablero debe estar sincronizado, sin pedidos
+activos, cambios de estado en curso ni carrito. Aunque cocina se vea vacía, un
+pedido pendiente de cobro o listo para entregar aplaza la instalación. La app
+verifica la descarga y vuelve a comprobar el uso del POS antes de actualizarlo.
+Android reinicia la app al reemplazarla
 y puede pedir confirmación según las políticas del dispositivo. Si falla la red,
 se conserva la versión instalada y se reintenta automáticamente.
 
