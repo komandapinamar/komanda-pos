@@ -22,6 +22,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,6 +38,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.komanda.business.core.audio.OrderAnnouncer
+import com.komanda.business.core.auth.BackofficeAccess
 import com.komanda.business.core.auth.AuthManager
 import com.komanda.business.core.auth.AuthState
 import com.komanda.business.core.auth.SecureSessionStorage
@@ -44,6 +46,7 @@ import com.komanda.business.core.auth.ui.LoginScreen
 import com.komanda.business.core.auth.ui.NoActiveTenantScreen
 import com.komanda.business.core.auth.ui.TenantSelectionScreen
 import com.komanda.business.core.network.KomandaApi
+import com.komanda.business.core.network.MobileLoginRequest
 import com.komanda.business.core.network.NetworkClient
 import com.komanda.business.core.network.SharedPreferencesSseCursorStorage
 import com.komanda.business.core.network.SseOrderEventListener
@@ -69,9 +72,7 @@ enum class Screen {
     ORDERS_DASHBOARD,
     ORDER_HISTORY,
     TAKE_ORDER,
-    BACKOFFICE_LOGIN,
     BACKOFFICE,
-    PRINTER_SETTINGS,
 }
 
 class MainActivity : ComponentActivity() {
@@ -82,7 +83,7 @@ class MainActivity : ComponentActivity() {
 
     private var screenPinRequested = false
     private var dashboardVisible = false
-    private var lastInteraction = SystemClock.elapsedRealtime()
+    private var lastInteraction by mutableLongStateOf(SystemClock.elapsedRealtime())
 
     override fun onUserInteraction() {
         super.onUserInteraction()
@@ -290,7 +291,7 @@ class MainActivity : ComponentActivity() {
                         val session = state.session
                         var currentScreen by remember(session.token, session.tenantId) { mutableStateOf(Screen.ORDERS_DASHBOARD) }
                         androidx.activity.compose.BackHandler(currentScreen != Screen.ORDERS_DASHBOARD) {
-                            currentScreen = if (currentScreen == Screen.PRINTER_SETTINGS) Screen.BACKOFFICE else Screen.ORDERS_DASHBOARD
+                            currentScreen = Screen.ORDERS_DASHBOARD
                         }
 
                         val orderMgr = remember(session.tenantId, session.token, currentBaseUrl) {
@@ -373,7 +374,7 @@ class MainActivity : ComponentActivity() {
                                     tenantName = session.tenantName.ifBlank { null },
                                     onNavigateToPos = { currentScreen = Screen.TAKE_ORDER },
                                     onOpenHistory = { currentScreen = Screen.ORDER_HISTORY },
-                                    onOpenBackoffice = { currentScreen = Screen.BACKOFFICE_LOGIN }
+                                    onOpenBackoffice = { currentScreen = Screen.BACKOFFICE }
                                 )
                             }
                             Screen.ORDER_HISTORY -> OrderHistoryScreen(
@@ -395,28 +396,22 @@ class MainActivity : ComponentActivity() {
                                     onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
                                 )
                             }
-                            Screen.BACKOFFICE_LOGIN -> StaffGate(
-                                verify = { email, password ->
-                                    api.verifyStaff(session.tenantId, com.komanda.business.core.network.MobileLoginRequest(email, password))
-                                        .body()?.authorized == true
-                                },
-                                onVerified = { currentScreen = Screen.BACKOFFICE },
-                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
-                            )
-                            Screen.BACKOFFICE -> Backoffice(
+                            Screen.BACKOFFICE -> BackofficeFlow(
                                 tenant = session.tenantName,
                                 server = currentBaseUrl,
+                                lastInteraction = { lastInteraction },
+                                verify = { email, password ->
+                                    BackofficeAccess.open(
+                                        session.tenantId, role, api, MobileLoginRequest(email, password),
+                                        ownerClient = { token -> NetworkClient.create(currentBaseUrl, token) },
+                                        onSaved = posMgr::onProductSaved
+                                    )
+                                },
                                 onServerChange = { url -> lifecycleScope.launch { authManager.logout(); updateServerUrl(url) } },
-                                onPrinters = { currentScreen = Screen.PRINTER_SETTINGS },
                                 onLogout = { lifecycleScope.launch { authManager.logout() } },
-                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD }
+                                onBack = { currentScreen = Screen.ORDERS_DASHBOARD },
+                                printers = { back -> PrinterSettingsScreen(router = printerRouter, onBack = back) }
                             )
-                            Screen.PRINTER_SETTINGS -> {
-                                PrinterSettingsScreen(
-                                    router = printerRouter,
-                                    onBack = { currentScreen = Screen.BACKOFFICE }
-                                )
-                            }
                         }
                     }
                 }

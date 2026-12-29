@@ -67,15 +67,34 @@ class PosManager(
                 _categories.value = catRes.body()!!.data
             }
 
+            val previous = _items.value
             val itemRes = api.listItems(tenantId)
-            if (itemRes.isSuccessful && itemRes.body() != null) {
-                _items.value = itemRes.body()!!.data.filter { it.status == "active" }
+            if (itemRes.isSuccessful && itemRes.body() != null && _items.value === previous) {
+                replaceCatalogItems(itemRes.body()!!.data.filter { it.status == "active" })
             }
         } catch (e: Exception) {
             Log.e(tag, "Failed to load catalog", e)
         } finally {
             _isLoading.value = false
         }
+    }
+
+    fun onProductSaved(item: CatalogItemDto) {
+        if (item.status != "active") return
+        replaceCatalogItems(_items.value.map { if (it.id == item.id) item else it })
+    }
+
+    private fun replaceCatalogItems(next: List<CatalogItemDto>) {
+        val promotion = _promotion.value
+        if (promotion.quote != null || promotion.checking) {
+            val selected = _quantities.value
+            fun discountInputs(items: List<CatalogItemDto>) = items.asSequence()
+                .filter { it.id in selected }
+                .associate { it.id to (it.categoryId to it.price.toBigDecimalOrNull()?.stripTrailingZeros()) }
+
+            if (discountInputs(_items.value) != discountInputs(next)) invalidatePromotion()
+        }
+        _items.value = next
     }
 
     fun addUnit(itemId: String) = handleQuantityChange(itemId, (_quantities.value[itemId] ?: 0) + 1)
@@ -91,9 +110,13 @@ class PosManager(
         }
         if (next == _quantities.value) return
         _quantities.value = next
+        invalidatePromotion()
+    }
+
+    private fun invalidatePromotion() {
         val current = _promotion.value
         _promotion.value = when {
-            next.isEmpty() -> Promotion()
+            _quantities.value.isEmpty() -> Promotion()
             current.quote != null || current.checking ->
                 Promotion(current.input, error = "El pedido cambió. Volvé a aplicar el código.")
             else -> Promotion(current.input)
