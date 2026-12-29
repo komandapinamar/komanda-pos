@@ -12,6 +12,8 @@ import com.komanda.business.core.network.CollectCashResponse
 import com.komanda.business.core.network.CreateCatalogItemRequest
 import com.komanda.business.core.network.CreateDirectOrderRequest
 import com.komanda.business.core.network.CreateInvoiceRequest
+import com.komanda.business.core.network.DiscountPreviewRequest
+import com.komanda.business.core.network.DiscountPreviewResponse
 import com.komanda.business.core.network.InvoiceResponse
 import com.komanda.business.core.network.KomandaApi
 import com.komanda.business.core.network.OpenCashShiftRequest
@@ -89,6 +91,11 @@ class FakeKomandaApi : KomandaApi {
         body: TransitionOrderRequest
     ): Response<TenantOrderResponse> =
         Response.error(404, "Not found".toResponseBody("application/json".toMediaType()))
+
+    override suspend fun previewDiscount(
+        tenantId: String,
+        body: DiscountPreviewRequest
+    ): Response<DiscountPreviewResponse> = error("Unexpected discount preview")
 
     override suspend fun createDirectOrder(
         tenantId: String,

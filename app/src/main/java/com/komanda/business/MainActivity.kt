@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
                 dashboardVisible && orders.snapshotState.value == SnapshotState.Ready &&
                     orders.orders.value.isEmpty() && orders.transitioningOrderId.value == null &&
                     !cart.submitting.value && cart.selectedCount == 0 && cart.customerName.value.isBlank() &&
-                    cart.notes.value.isBlank() && cart.discountCode.value.isBlank()
+                    cart.notes.value.isBlank() && cart.promotion.value.code.isBlank()
             }
             else -> false
         }
@@ -332,14 +332,16 @@ class MainActivity : ComponentActivity() {
 
                         val attemptStore = remember { CheckoutAttemptStore(this@MainActivity) }
 
-                        val posMgr = remember(session.tenantId, currentBaseUrl) {
+                        val role = state.activeTenants.firstOrNull { it.id == session.tenantId }?.role
+                        val posMgr = remember(session.tenantId, currentBaseUrl, role) {
                             PosManager(
                                 tenantId = session.tenantId,
                                 api = api,
                                 printerRouter = printerRouter,
                                 tenantName = session.tenantName,
                                 baseUrl = currentBaseUrl,
-                                attemptStore = attemptStore
+                                attemptStore = attemptStore,
+                                canPreviewDiscount = role == "owner" || role == "admin"
                             ).also { activePosManager = it }
                         }
 

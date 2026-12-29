@@ -73,6 +73,17 @@ la clave del primer intento. Una reimpresión nunca solicita otra factura.
 La copia omite el PIN de retiro, los datos de contacto y las instrucciones de cobro.
 El botón **Ticket** mantiene la impresión interna.
 
+## Códigos promocionales en pedidos manuales
+
+Agregá los productos, tocá **Ver carrito** y completá **Código promocional**.
+Con perfil de dueño o administrador, tocá **Aplicar** para ver el descuento
+y el total. Si cambiás los productos o las cantidades, volvé a aplicar el código.
+Podés tocar **Quitar** para seguir sin la promoción.
+
+Con perfil de empleado, el carrito muestra el subtotal y el sistema valida el
+código al tocar **Crear pedido**. El POS muestra el total confirmado al finalizar.
+Si el código se rechaza, el carrito se conserva para corregirlo o quitarlo.
+
 ## Modo cocina
 
 Desde el tablero, tocá **Modo cocina** para ver a pantalla completa el total

@@ -84,6 +84,12 @@ interface KomandaApi {
         @Body body: CreateDirectOrderRequest
     ): Response<TenantOrderResponse>
 
+    @POST("/api/v1/tenants/{tenantId}/kiosk/discount-preview")
+    suspend fun previewDiscount(
+        @Path("tenantId") tenantId: String,
+        @Body body: DiscountPreviewRequest
+    ): Response<DiscountPreviewResponse>
+
     @GET("/api/v1/tenants/{tenantId}/catalog/categories")
     suspend fun listCategories(
         @Path("tenantId") tenantId: String
