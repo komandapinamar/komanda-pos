@@ -21,9 +21,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,6 +60,19 @@ class OrderManager(
 
     private val _orders = MutableStateFlow<List<AdminDashboardOrder>>(emptyList())
     val orders: StateFlow<List<AdminDashboardOrder>> = _orders.asStateFlow()
+
+    private data class KitchenRemoval(val ticket: AdminDashboardOrder, val status: String?)
+    private val kitchenRemovals = MutableSharedFlow<KitchenRemoval>(extraBufferCapacity = 64)
+    internal val kitchenCancellations = kitchenRemovals.mapNotNull { (ticket, status) ->
+        val confirmed = status ?: try {
+            api.getOrder(tenantId, ticket.id).body()?.takeIf { it.id == ticket.id }?.fulfillmentStatus
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        ticket.takeIf { confirmed == OrderStatuses.CANCELLED }
+    }
 
     private val _lastUpdatedAt = MutableStateFlow<String?>(null)
     val lastUpdatedAt: StateFlow<String?> = _lastUpdatedAt.asStateFlow()
@@ -141,9 +156,19 @@ class OrderManager(
             } while (cursor != null)
             val active = list.filter { it.isActive() }.distinctBy { it.id }
             seenOrderIds.addAll(list.map { it.id })
+            val previous = _orders.value
             _orders.value = active.sortedByDescending { it.updatedAt }
             _lastUpdatedAt.value = currentIsoDate()
             _snapshotState.value = SnapshotState.Ready
+            if (kitchenRemovals.subscriptionCount.value > 0) {
+                val byId = list.associateBy { it.id }
+                for (ticket in previous) {
+                    val current = byId[ticket.id]
+                    if (ticket.paymentStatus == "paid" && current?.isActive() != true) {
+                        kitchenRemovals.emit(KitchenRemoval(ticket, current?.status))
+                    }
+                }
+            }
             true
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -161,9 +186,11 @@ class OrderManager(
                 if (response.isSuccessful && response.body() != null) {
                     val dashboardOrder = response.body()!!.toDashboardOrder()
                     if (reopened) seenOrderIds.add(orderId)
-                    val rest = _orders.value.filter { it.id != dashboardOrder.id }
+                    val previous = _orders.value
+                    val rest = previous.filter { it.id != dashboardOrder.id }
                     _orders.value = (if (dashboardOrder.isActive()) listOf(dashboardOrder) + rest else rest)
                         .sortedByDescending { it.updatedAt }
+                    notifyKitchenIfCancelled(previous, dashboardOrder)
                     _lastUpdatedAt.value = currentIsoDate()
                     // Only a first live event after a successful snapshot may print, and only if not pending cash
                     if (running && _snapshotState.value == SnapshotState.Ready &&
@@ -182,6 +209,12 @@ class OrderManager(
             Log.w(tag, "Unable to apply order event", e)
             false
         }
+    }
+
+    private suspend fun notifyKitchenIfCancelled(previous: List<AdminDashboardOrder>, updated: AdminDashboardOrder) {
+        if (updated.status != OrderStatuses.CANCELLED) return
+        val ticket = previous.firstOrNull { it.id == updated.id && it.paymentStatus == "paid" } ?: return
+        kitchenRemovals.emit(KitchenRemoval(ticket, updated.status))
     }
 
     private fun onNewOrderArrived(order: AdminDashboardOrder) {
@@ -413,7 +446,8 @@ class OrderManager(
                 val serverVersion = body.version
                 val updatedOrder = orderMutex.withLock {
                     var target: AdminDashboardOrder? = null
-                    _orders.value = _orders.value.mapNotNull {
+                    val previous = _orders.value
+                    _orders.value = previous.mapNotNull {
                         if (it.id != order.id) it else {
                             val u = it.copy(
                                 paymentStatus = body.paymentStatus.ifBlank { "refunded" },
@@ -425,6 +459,7 @@ class OrderManager(
                             u.takeIf { it.isActive() }
                         }
                     }
+                    target?.let { notifyKitchenIfCancelled(previous, it) }
                     target ?: order.copy(
                         paymentStatus = body.paymentStatus.ifBlank { "refunded" },
                         status = body.fulfillmentStatus.ifBlank { OrderStatuses.CANCELLED },

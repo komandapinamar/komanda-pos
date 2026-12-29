@@ -369,6 +369,7 @@ class MainActivity : ComponentActivity() {
                                     orderManager = orderMgr,
                                     kitchenMode = kitchenMode,
                                     onKitchenModeChange = { kitchenMode = it },
+                                    onAnnounceCancellation = announcer::announceOrderCancelled,
                                     onVisibilityChange = { dashboardVisible = it },
                                     billingService = billingSvc,
                                     tenantName = session.tenantName.ifBlank { null },

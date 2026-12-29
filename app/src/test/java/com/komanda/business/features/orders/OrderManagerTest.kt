@@ -10,10 +10,18 @@ import com.komanda.business.core.network.TenantOrderEvent
 import com.komanda.business.core.network.TenantOrderResponse
 import com.komanda.business.core.network.TenantOrdersListResponse
 import com.komanda.business.core.network.TransitionOrderRequest
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -61,6 +69,56 @@ class OrderManagerTest {
             delay(10)
         }
         assertTrue("Condition not reached", predicate())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun kitchenReceivesOnlyNewCancellationsOfPaidActiveOrders() = runTest {
+        val stream = stream()
+        val tickets = listOf(
+            cashOrder("unpaid"), cashOrder("preparing", "paid").copy(fulfillmentStatus = "preparing"),
+            cashOrder("ready", "paid").copy(fulfillmentStatus = "ready"),
+            cashOrder("delivered", "paid"), cashOrder("elsewhere", "paid")
+        )
+        val manager = OrderManager("tenant", api(
+            list = { Response.success(TenantOrdersListResponse(tickets)) },
+            detail = { id -> Response.success(order(id, if (id == "delivered") "delivered" else "cancelled")) }
+        ), stream)
+        assertTrue(stream.reconcile())
+        assertTrue(stream.applyEvent(TenantOrderEvent("elsewhere", "1")))
+        val alerts = mutableListOf<String>()
+        manager.kitchenCancellations.onEach { alerts += it.id }.launchIn(backgroundScope)
+        runCurrent()
+        for (id in listOf("unpaid", "delivered", "historical", "preparing", "preparing", "ready")) {
+            assertTrue(stream.applyEvent(TenantOrderEvent(id, "2")))
+        }
+        runCurrent()
+        assertEquals(listOf("preparing", "ready"), alerts)
+        assertTrue(manager.orders.value.isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun reconnectConfirmsMissingTicketsAndDoesNotRepeatCancellationOnReplay() = runTest {
+        val stream = stream()
+        var tickets = listOf(cashOrder("a", "paid"), cashOrder("b", "paid"), cashOrder("c", "paid"))
+        val manager = OrderManager("tenant", api(
+            list = { Response.success(TenantOrdersListResponse(tickets)) },
+            detail = { id -> when (id) {
+                "a" -> Response.success(order(id, "cancelled"))
+                "b" -> Response.success(order(id, "delivered"))
+                else -> Response.error(404, "".toResponseBody())
+            } }
+        ), stream)
+        val alerts = mutableListOf<String>()
+        manager.kitchenCancellations.onEach { alerts += it.id }.launchIn(backgroundScope)
+        runCurrent()
+        assertTrue(stream.reconcile())
+        tickets = emptyList()
+        assertTrue(stream.reconcile())
+        runCurrent()
+        assertEquals(listOf("a"), alerts)
+        assertTrue(stream.applyEvent(TenantOrderEvent("a", "3", "approved", "cancelled")))
+        runCurrent()
+        assertEquals(listOf("a"), alerts)
     }
 
     @Test fun failedStartupShowsErrorThenManualRetryShowsAuthoritativeOrders() = runBlocking {
@@ -552,7 +610,9 @@ class OrderManagerTest {
         val paidOrder = manager.orders.value.single()
         assertEquals("paid", paidOrder.paymentStatus)
 
+        val alert = async(start = CoroutineStart.UNDISPATCHED) { manager.kitchenCancellations.first() }
         val result = manager.refundCash(paidOrder, "  Sin stock  ", "  ")
+        assertEquals(paidOrder, withTimeout(1_000) { alert.await() })
         assertTrue("Expected Success, got $result", result is RefundCashResult.Success)
         val success = result as RefundCashResult.Success
         assertEquals("refunded", success.order.paymentStatus)
