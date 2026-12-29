@@ -11,7 +11,9 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 
 @com.squareup.moshi.JsonClass(generateAdapter = true)
-data class StaffVerification(val authorized: Boolean)
+data class StaffVerification(val authorized: Boolean, val role: String? = null) {
+    val isOwner: Boolean get() = authorized && role == "owner"
+}
 
 interface KomandaApi {
     @POST("/api/v1/tenants/{tenantId}/auth/verify-staff")
@@ -99,6 +101,15 @@ interface KomandaApi {
     suspend fun listItems(
         @Path("tenantId") tenantId: String
     ): Response<CatalogResponse<CatalogItemDto>>
+
+    @Headers("Content-Type: application/merge-patch+json")
+    @PATCH("/api/v1/tenants/{tenantId}/catalog/items/{itemId}")
+    suspend fun updateCatalogItem(
+        @Path("tenantId") tenantId: String,
+        @Path("itemId") itemId: String,
+        @Header("If-Match") ifMatch: String,
+        @Body body: UpdateCatalogItemRequest
+    ): Response<CatalogItemDto>
 
     @GET("/api/v1/tenants/{tenantId}/catalog/lookup")
     suspend fun lookupBarcode(

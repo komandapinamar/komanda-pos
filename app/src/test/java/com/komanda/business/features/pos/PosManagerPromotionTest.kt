@@ -1,6 +1,8 @@
 package com.komanda.business.features.pos
 
 import com.komanda.business.core.auth.FakeKomandaApi
+import com.komanda.business.core.network.CatalogItemDto
+import com.komanda.business.core.network.CatalogResponse
 import com.komanda.business.core.network.CreateDirectOrderRequest
 import com.komanda.business.core.network.DiscountPreviewItem
 import com.komanda.business.core.network.DiscountPreviewRequest
@@ -18,6 +20,9 @@ import retrofit2.Response
 import java.io.IOException
 
 class PosManagerPromotionTest {
+    private val coffee = CatalogItemDto("coffee", "Café", price = "50.00", categoryId = "drinks")
+    private val cake = CatalogItemDto("cake", "Torta", price = "100.00", categoryId = "sweets")
+    private var catalog: suspend () -> List<CatalogItemDto> = { listOf(coffee, cake) }
     private val eligible = DiscountPreviewResponse(true, "VERANO", "100.00", "25.50", "74.50")
     private val previews = mutableListOf<DiscountPreviewRequest>()
     private val orders = mutableListOf<CreateDirectOrderRequest>()
@@ -27,6 +32,8 @@ class PosManagerPromotionTest {
         subtotal = "100.00", discountTotal = "25.50", total = "74.50", createdAt = "", updatedAt = ""
     ))
     private val api = object : KomandaApi by FakeKomandaApi() {
+        override suspend fun listItems(tenantId: String) = Response.success(CatalogResponse(catalog()))
+
         override suspend fun previewDiscount(tenantId: String, body: DiscountPreviewRequest): Response<DiscountPreviewResponse> {
             assertEquals("shop", tenantId)
             previews += body
@@ -116,6 +123,87 @@ class PosManagerPromotionTest {
         pos.removeUnit("coffee")
         assertEquals(Promotion(), pos.promotion.value)
         assertTrue(orders.isEmpty())
+    }
+
+    @Test fun savingSelectedPriceUpdatesCartWithoutLosingCustomerNotesOrCode() = runTest {
+        val pos = cart()
+        pos.loadCatalog()
+        pos.setCustomerName("Julia")
+        pos.setNotes("Para llevar")
+        pos.applyDiscount()
+        val updated = coffee.copy(name = "Café doble", price = "60.00")
+        pos.onProductSaved(updated)
+
+        assertEquals(listOf(updated, cake), pos.items.value)
+        assertEquals(mapOf("coffee" to 2), pos.quantities.value)
+        assertEquals("Julia", pos.customerName.value)
+        assertEquals("Para llevar", pos.notes.value)
+        assertEquals("VERANO", pos.promotion.value.code)
+        assertTrue(pos.promotion.value.error.orEmpty().contains("Volvé a aplicar"))
+        assertNull(pos.promotion.value.quote)
+        assertTrue(pos.submitDirectOrder() is DirectOrderResult.Error)
+        assertTrue(orders.isEmpty())
+    }
+
+    @Test fun movingSelectedItemDiscardsInFlightPreview() = runTest {
+        val pos = cart()
+        pos.loadCatalog()
+        val slow = CompletableDeferred<DiscountPreviewResponse>()
+        preview = { slow.await() }
+        val request = launch(start = CoroutineStart.UNDISPATCHED) { pos.applyDiscount() }
+        pos.onProductSaved(coffee.copy(categoryId = "breakfast"))
+        slow.complete(eligible)
+        request.join()
+
+        assertFalse(pos.promotion.value.checking)
+        assertNull(pos.promotion.value.quote)
+        assertEquals("VERANO", pos.promotion.value.code)
+        assertTrue(pos.promotion.value.error.orEmpty().contains("Volvé a aplicar"))
+    }
+
+    @Test fun unrelatedChangesAndRenamesKeepValidDiscountAndDoNotAddProducts() = runTest {
+        val pos = cart()
+        pos.loadCatalog()
+        pos.applyDiscount()
+        val renamed = coffee.copy(name = "Espresso", price = "50")
+        val updatedCake = cake.copy(price = "150.00")
+        pos.onProductSaved(renamed)
+        pos.onProductSaved(updatedCake)
+        pos.onProductSaved(coffee.copy(id = "new"))
+        pos.onProductSaved(coffee.copy(status = "draft"))
+        assertEquals(listOf(renamed, updatedCake), pos.items.value)
+        assertNotNull(pos.promotion.value.quote)
+    }
+
+    @Test fun reloadingCatalogRechecksSelectedPricesAndCategoriesOnly() = runTest {
+        val pos = cart()
+        pos.loadCatalog()
+        pos.applyDiscount()
+        catalog = { listOf(cake.copy(price = "120.00"), coffee) }
+        pos.loadCatalog()
+        assertNotNull(pos.promotion.value.quote)
+        catalog = { listOf(coffee.copy(categoryId = "breakfast")) }
+        pos.loadCatalog()
+        assertNull(pos.promotion.value.quote)
+        pos.applyDiscount()
+        assertNotNull(pos.promotion.value.quote)
+        catalog = { listOf(coffee.copy(categoryId = "breakfast", price = "65.00")) }
+        pos.loadCatalog()
+        assertNull(pos.promotion.value.quote)
+        assertEquals("VERANO", pos.promotion.value.code)
+    }
+
+    @Test fun catalogRequestStartedBeforeSaveCannotRestoreOldPrice() = runTest {
+        val pos = cart()
+        pos.loadCatalog()
+        val slow = CompletableDeferred<List<CatalogItemDto>>()
+        catalog = { slow.await() }
+        val request = launch(start = CoroutineStart.UNDISPATCHED) { pos.loadCatalog() }
+        val updated = coffee.copy(price = "60.00")
+        pos.onProductSaved(updated)
+        slow.complete(listOf(coffee, cake))
+        request.join()
+        assertEquals(listOf(updated, cake), pos.items.value)
     }
 
     @Test fun stalePreviewCannotOverwriteANewerRequestForTheSameCode() = runTest {

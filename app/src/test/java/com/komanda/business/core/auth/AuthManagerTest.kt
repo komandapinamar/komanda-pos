@@ -27,6 +27,7 @@ import com.komanda.business.core.network.RefundCashResponse
 import com.komanda.business.core.network.TenantOrderResponse
 import com.komanda.business.core.network.TenantOrdersListResponse
 import com.komanda.business.core.network.TransitionOrderRequest
+import com.komanda.business.core.network.UpdateCatalogItemRequest
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -109,6 +110,10 @@ class FakeKomandaApi : KomandaApi {
 
     override suspend fun listItems(tenantId: String): Response<CatalogResponse<CatalogItemDto>> =
         Response.success(CatalogResponse(emptyList()))
+
+    override suspend fun updateCatalogItem(
+        tenantId: String, itemId: String, ifMatch: String, body: UpdateCatalogItemRequest
+    ): Response<CatalogItemDto> = error("Unexpected catalog update")
 
     override suspend fun lookupBarcode(
         tenantId: String,

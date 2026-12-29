@@ -73,6 +73,24 @@ la clave del primer intento. Una reimpresión nunca solicita otra factura.
 La copia omite el PIN de retiro, los datos de contacto y las instrucciones de cobro.
 El botón **Ticket** mantiene la impresión interna.
 
+## Editar productos desde el backoffice
+
+Abrí el candado del tablero e ingresá con el usuario del dueño del local.
+En **Productos**, buscá por nombre o código de barras, o filtrá por categoría.
+Tocá **Editar** para modificar el nombre, el precio o la categoría. Para un
+producto pesable, el precio es el de referencia por kilo. **Guardar cambios**
+conserva el estado del producto y no modifica el stock ni el código de barras.
+
+Si alguien modificó el producto mientras lo editabas, el POS vuelve a cargar
+el catálogo. Revisá los datos antes de volver a editar. Si cambia el precio o
+la categoría de un producto en un pedido en curso, volvé a aplicar su promoción.
+
+El acceso a Productos depende del dueño que entra al backoffice. Si la caja
+está a nombre de un empleado o administrador, el POS usa una sesión temporal
+del dueño para el catálogo y solicita su cierre al volver a pedidos. El acceso
+del dueño se cierra al pasar la app a segundo plano o después de 10 minutos
+sin actividad. Los cambios sin guardar se descartan.
+
 ## Códigos promocionales en pedidos manuales
 
 Agregá los productos, tocá **Ver carrito** y completá **Código promocional**.

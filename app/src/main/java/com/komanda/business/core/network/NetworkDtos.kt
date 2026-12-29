@@ -159,7 +159,8 @@ data class DiscountPreviewResponse(
 data class CatalogCategoryDto(
     val id: String,
     val name: String,
-    val description: String? = null
+    val description: String? = null,
+    val status: String = "active"
 )
 
 @JsonClass(generateAdapter = true)
@@ -174,8 +175,20 @@ data class CatalogItemDto(
     val genericIcon: String? = null,
     val trackStock: Boolean = false,
     val stockQuantity: Int = 0,
-    val status: String = "active"
+    val status: String = "active",
+    val version: Int? = null,
+    val itemType: String = "unit"
 )
+
+@JsonClass(generateAdapter = true)
+data class UpdateCatalogItemRequest(
+    val name: String? = null,
+    val price: String? = null,
+    val categoryId: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+internal data class CatalogProblem(val detail: String? = null)
 
 @JsonClass(generateAdapter = true)
 data class CreateCatalogItemRequest(
