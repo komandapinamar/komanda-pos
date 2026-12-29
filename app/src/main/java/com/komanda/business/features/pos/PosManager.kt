@@ -8,8 +8,11 @@ import com.komanda.business.core.network.CatalogItemDto
 import com.komanda.business.core.network.CreateDirectOrderRequest
 import com.komanda.business.core.network.DirectOrderCustomerRequest
 import com.komanda.business.core.network.DirectOrderItemRequest
+import com.komanda.business.core.network.DiscountPreviewItem
+import com.komanda.business.core.network.DiscountPreviewRequest
 import com.komanda.business.core.network.KomandaApi
 import com.komanda.business.hardware.printing.PrinterRouter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +29,8 @@ class PosManager(
     private val printerRouter: PrinterRouter? = null,
     private val tenantName: String = "Komanda",
     private val baseUrl: String = "",
-    private val attemptStore: CheckoutAttemptStore? = null
+    private val attemptStore: CheckoutAttemptStore? = null,
+    val canPreviewDiscount: Boolean
 ) {
 
     private val tag = "PosManager"
@@ -46,8 +50,8 @@ class PosManager(
     private val _customerName = MutableStateFlow("")
     val customerName: StateFlow<String> = _customerName.asStateFlow()
 
-    private val _discountCode = MutableStateFlow("")
-    val discountCode: StateFlow<String> = _discountCode.asStateFlow()
+    private val _promotion = MutableStateFlow(Promotion())
+    val promotion: StateFlow<Promotion> = _promotion.asStateFlow()
 
     private val _notes = MutableStateFlow("")
     val notes: StateFlow<String> = _notes.asStateFlow()
@@ -85,7 +89,15 @@ class PosManager(
         } else {
             next[itemId] = value.coerceAtMost(50)
         }
+        if (next == _quantities.value) return
         _quantities.value = next
+        val current = _promotion.value
+        _promotion.value = when {
+            next.isEmpty() -> Promotion()
+            current.quote != null || current.checking ->
+                Promotion(current.input, error = "El pedido cambió. Volvé a aplicar el código.")
+            else -> Promotion(current.input)
+        }
     }
 
     fun setCustomerName(name: String) {
@@ -93,7 +105,30 @@ class PosManager(
     }
 
     fun setDiscountCode(code: String) {
-        _discountCode.value = code
+        _promotion.value = Promotion(code)
+    }
+
+    suspend fun applyDiscount() {
+        val current = _promotion.value
+        if (!canPreviewDiscount || !current.canApply || _submitting.value || selectedCount == 0) return
+
+        val request = DiscountPreviewRequest(
+            items = _quantities.value.map { (id, count) -> DiscountPreviewItem(id, count) },
+            discountCode = current.code
+        )
+        val checking = Promotion(current.code, checking = true)
+        _promotion.value = checking
+        val result = try {
+            val response = api.previewDiscount(tenantId, request)
+            response.errorBody()?.close()
+            response.body()?.toPromotion(current.code) ?: Promotion(current.code, error = PREVIEW_FAILED)
+        } catch (e: CancellationException) {
+            if (_promotion.value === checking) _promotion.value = current
+            throw e
+        } catch (_: Exception) {
+            Promotion(current.code, error = PREVIEW_FAILED)
+        }
+        if (_promotion.value === checking) _promotion.value = result
     }
 
     fun setNotes(notes: String) {
@@ -103,7 +138,7 @@ class PosManager(
     fun clearForm() {
         _quantities.value = emptyMap()
         _customerName.value = ""
-        _discountCode.value = ""
+        _promotion.value = Promotion()
         _notes.value = ""
     }
 
@@ -115,8 +150,21 @@ class PosManager(
             return DirectOrderResult.Error("Seleccioná al menos un producto.")
         }
 
-        _submitting.value = true
+        val promo = _promotion.value
+        if (!promo.readyForCheckout(canPreviewDiscount)) {
+            return DirectOrderResult.Error("Revisá el código promocional antes de crear el pedido.")
+        }
+        if (!_submitting.compareAndSet(false, true)) {
+            return DirectOrderResult.Error("Ya se está creando el pedido.")
+        }
+        return try {
+            createOrder(promo.code.ifEmpty { null })
+        } finally {
+            _submitting.value = false
+        }
+    }
 
+    private suspend fun createOrder(discountCode: String?): DirectOrderResult {
         val requestItems = _quantities.value
             .filter { it.value > 0 }
             .map { (resourceId, quantity) ->
@@ -128,7 +176,6 @@ class PosManager(
             }
 
         val customerName = _customerName.value.trim().ifBlank { "NN" }
-        val discountCode = _discountCode.value.trim().ifBlank { null }
         val notes = _notes.value.trim().ifBlank { null }
         val body = CreateDirectOrderRequest(
             items = requestItems,
@@ -152,10 +199,13 @@ class PosManager(
             )
 
             if (!response.isSuccessful || response.body() == null) {
-                val errorMsg = response.errorBody()?.string() ?: "Error al crear el pedido."
+                response.errorBody()?.close()
                 attempt?.let { attemptStore?.markAttemptUnknown(tenantId, it) }
-                _submitting.value = false
-                return DirectOrderResult.Error(errorMsg)
+                if (discountCode != null && response.code() in listOf(409, 422)) {
+                    _promotion.value = Promotion(_promotion.value.input)
+                    return DirectOrderResult.Error("No se pudo crear el pedido. Revisá el código y los productos.")
+                }
+                return DirectOrderResult.Error("No se pudo crear el pedido. Volvé a intentarlo.")
             }
 
             val order = response.body()!!.toDashboardOrder()
@@ -177,13 +227,12 @@ class PosManager(
             }
 
             clearForm()
-            _submitting.value = false
             DirectOrderResult.Success(order)
-        } catch (e: Exception) {
-            Log.e(tag, "Error submitting direct order", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             attempt?.let { attemptStore?.markAttemptUnknown(tenantId, it) }
-            _submitting.value = false
-            DirectOrderResult.Error(e.message ?: "Error al crear el pedido.")
+            DirectOrderResult.Error("No se pudo confirmar el pedido. Volvé a intentarlo.")
         }
     }
 }

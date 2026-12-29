@@ -136,6 +136,26 @@ data class CreateDirectOrderRequest(
 )
 
 @JsonClass(generateAdapter = true)
+data class DiscountPreviewItem(val catalogItemId: String, val quantity: Int)
+
+@JsonClass(generateAdapter = true)
+data class DiscountPreviewRequest(
+    val items: List<DiscountPreviewItem>,
+    val discountCode: String,
+    val tender: String = "cash"
+)
+
+@JsonClass(generateAdapter = true)
+data class DiscountPreviewResponse(
+    val eligible: Boolean,
+    val code: String,
+    val subtotal: String,
+    val discountTotal: String,
+    val total: String,
+    val reason: String? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class CatalogCategoryDto(
     val id: String,
     val name: String,

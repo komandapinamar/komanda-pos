@@ -1,5 +1,6 @@
 package com.komanda.business.features.pos.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
@@ -11,9 +12,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.*
@@ -22,15 +26,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.komanda.business.core.network.CatalogItemDto
 import com.komanda.business.features.pos.DirectOrderResult
 import com.komanda.business.features.pos.PosManager
+import com.komanda.business.features.pos.Promotion
 import com.komanda.business.ui.theme.*
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -39,7 +48,10 @@ import java.util.Locale
 
 @Composable
 fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val promotion by posManager.promotion.collectAsState()
+    val quote = promotion.quote
     val categories by posManager.categories.collectAsState()
     val items by posManager.items.collectAsState()
     val quantities by posManager.quantities.collectAsState()
@@ -47,49 +59,73 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
     val submitting by posManager.submitting.collectAsState()
     var reviewing by rememberSaveable { mutableStateOf(false) }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(quantities, promotion.input, promotion.checking) { mutableStateOf<String?>(null) }
     val count = quantities.values.sum()
     val selected = items.filter { (quantities[it.id] ?: 0) > 0 }
     val money = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("es-AR")).apply { maximumFractionDigits = 2 } }
     fun amount(value: BigDecimal) = "$" + money.format(value)
     fun price(item: CatalogItemDto) = item.price.toBigDecimalOrNull() ?: BigDecimal.ZERO
     fun line(item: CatalogItemDto) = price(item) * (quantities[item.id] ?: 0).toBigDecimal()
-    val subtotal = amount(selected.sumOf { line(it) })
+    val payable = amount(quote?.total ?: selected.sumOf { line(it) })
     val groups = categories.filter { cat -> items.any { it.categoryId == cat.id } }
     val filter = groups.firstOrNull { it.id == categoryId }
     val visible = if (filter == null) items else items.filter { it.categoryId == filter.id }
     val goBack = { if (reviewing) reviewing = false else onBack() }
 
+    fun submitOrder() {
+        if (posManager.submitting.value) return
+        val hasCode = promotion.code.isNotEmpty()
+        scope.launch {
+            error = null
+            when (val result = posManager.submitDirectOrder()) {
+                is DirectOrderResult.Success -> {
+                    if (hasCode) {
+                        result.order.total.toBigDecimalOrNull()?.let { total ->
+                            Toast.makeText(context, "Pedido creado · Total ${amount(total)}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    onOrderCreated()
+                }
+                is DirectOrderResult.Error -> error = result.message
+            }
+        }
+    }
+
     LaunchedEffect(posManager) { posManager.loadCatalog() }
     BackHandler(reviewing) { if (!submitting) reviewing = false }
 
-    Scaffold(containerColor = Zinc950, bottomBar = {
+    Scaffold(modifier = Modifier.imePadding(), containerColor = Zinc950, bottomBar = {
         Surface(color = Zinc900) {
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (reviewing) "Subtotal" else "$count " + if (count == 1) "unidad" else "unidades", color = Zinc300)
-                    Text(subtotal, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                }
-                Button(enabled = count > 0 && !submitting,
-                    colors = ButtonDefaults.buttonColors(containerColor = KomandaTokens.AccentTertiary, contentColor = Zinc950),
-                    modifier = Modifier.heightIn(min = 52.dp),
-                    onClick = {
-                        if (!reviewing) reviewing = true
-                        else if (!posManager.submitting.value) scope.launch {
-                            error = null
-                            when (val result = posManager.submitDirectOrder()) {
-                                is DirectOrderResult.Success -> onOrderCreated()
-                                is DirectOrderResult.Error -> error = result.message
-                            }
+            Column {
+                error?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Red400) }
+                Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        val label = when {
+                            quote != null -> "Total"
+                            reviewing -> "Subtotal"
+                            count == 1 -> "1 unidad"
+                            else -> "$count unidades"
                         }
-                    }) {
-                    if (!reviewing) {
-                        Icon(Icons.Default.ShoppingCart, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
+                        Text(label, color = Zinc300)
+                        Text(payable, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
-                    Text(if (submitting) "Creando…" else if (reviewing) "Crear pedido" else "Ver carrito",
-                        fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Button(
+                        enabled = count > 0 && !submitting &&
+                            (!reviewing || promotion.readyForCheckout(posManager.canPreviewDiscount)),
+                        colors = ButtonDefaults.buttonColors(containerColor = KomandaTokens.AccentTertiary, contentColor = Zinc950),
+                        modifier = Modifier.heightIn(min = 52.dp),
+                        onClick = {
+                            if (!reviewing) reviewing = true
+                            else submitOrder()
+                        }) {
+                        if (!reviewing) {
+                            Icon(Icons.Default.ShoppingCart, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (submitting) "Creando…" else if (reviewing) "Crear pedido" else "Ver carrito",
+                            fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    }
                 }
             }
         }
@@ -105,6 +141,16 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
             if (reviewing) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                     if (selected.isEmpty()) item { Text("El carrito está vacío.", color = Zinc300) }
+                    if (count > 0) item {
+                        PromotionField(
+                            promotion = promotion,
+                            canPreview = posManager.canPreviewDiscount,
+                            enabled = !submitting,
+                            amount = ::amount,
+                            onChange = posManager::setDiscountCode,
+                            onApply = { scope.launch { posManager.applyDiscount() } }
+                        )
+                    }
                     items(selected, key = { it.id }) { item ->
                         val quantity = quantities[item.id] ?: 0
                         Surface(color = Zinc900, shape = RoundedCornerShape(14.dp)) {
@@ -124,8 +170,7 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
                             }
                         }
                     }
-                    item { OptionalOrderDetails(posManager) }
-                    error?.let { message -> item { Text(message, color = Red400) } }
+                    item { OptionalOrderDetails(posManager, enabled = !submitting) }
                 }
             } else {
                 if (groups.size > 1) {
@@ -175,19 +220,80 @@ private fun ProductTile(name: String, price: String, count: Int, add: () -> Unit
 }
 
 @Composable
-private fun OptionalOrderDetails(manager: PosManager) {
+private fun PromotionField(
+    promotion: Promotion,
+    canPreview: Boolean,
+    enabled: Boolean,
+    amount: (BigDecimal) -> String,
+    onChange: (String) -> Unit,
+    onApply: () -> Unit
+) {
+    val focus = LocalFocusManager.current
+    val quote = promotion.quote
+    val canApply = enabled && canPreview && promotion.canApply
+    fun applyCode() {
+        focus.clearFocus()
+        if (canApply) onApply()
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (quote != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Subtotal ${amount(quote.subtotal)}", color = Zinc300)
+                    Text("${promotion.code} · −${amount(quote.discount)}", color = KomandaTokens.AccentTertiary,
+                        fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                }
+                TextButton(enabled = enabled, onClick = { onChange("") }) { Text("Quitar") }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = promotion.input,
+                    onValueChange = onChange,
+                    modifier = Modifier.weight(1f),
+                    enabled = enabled,
+                    singleLine = true,
+                    label = { Text("Código promocional") },
+                    isError = promotion.error != null || promotion.tooLong,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { applyCode() }),
+                    trailingIcon = {
+                        if (promotion.input.isNotEmpty()) {
+                            IconButton(enabled = enabled, onClick = { onChange("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Quitar código")
+                            }
+                        }
+                    }
+                )
+                if (canPreview) {
+                    OutlinedButton(enabled = canApply, onClick = ::applyCode) {
+                        Text(if (promotion.checking) "Validando…" else "Aplicar")
+                    }
+                }
+            }
+            when {
+                promotion.tooLong -> Text("El código admite hasta 50 caracteres.", color = Red400)
+                promotion.error != null -> Text(promotion.error, color = Red400)
+                !canPreview && promotion.code.isNotEmpty() ->
+                    Text("El código se valida al crear el pedido.", color = Zinc300)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionalOrderDetails(manager: PosManager, enabled: Boolean) {
     val customer by manager.customerName.collectAsState()
-    val discount by manager.discountCode.collectAsState()
     val notes by manager.notes.collectAsState()
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = { expanded = !expanded }) {
-            Text(if (expanded) "Ocultar detalles" else "Cliente, descuento y notas", color = Zinc300)
+            Text(if (expanded) "Ocultar detalles" else "Cliente y notas", color = Zinc300)
         }
         if (expanded) {
-            OutlinedTextField(customer, manager::setCustomerName, Modifier.fillMaxWidth(), label = { Text("Nombre del cliente") }, singleLine = true)
-            OutlinedTextField(discount, { manager.setDiscountCode(it.uppercase()) }, Modifier.fillMaxWidth(), label = { Text("Código de descuento") }, singleLine = true)
-            OutlinedTextField(notes, manager::setNotes, Modifier.fillMaxWidth(), label = { Text("Notas del pedido") })
+            OutlinedTextField(customer, manager::setCustomerName, Modifier.fillMaxWidth(), enabled = enabled, label = { Text("Nombre del cliente") }, singleLine = true)
+            OutlinedTextField(notes, manager::setNotes, Modifier.fillMaxWidth(), enabled = enabled, label = { Text("Notas del pedido") })
         }
     }
 }
