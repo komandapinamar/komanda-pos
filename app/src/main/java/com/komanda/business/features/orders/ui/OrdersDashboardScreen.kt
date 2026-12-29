@@ -185,11 +185,6 @@ fun OrdersDashboardScreen(
                             color = KomandaTokens.TextPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Los cambios se reciben por eventos incrementales del tenant activo.",
-                            fontSize = 14.sp,
-                            color = Zinc400
-                        )
                     }
 
                     Row(
