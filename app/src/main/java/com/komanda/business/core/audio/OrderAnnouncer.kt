@@ -2,10 +2,14 @@ package com.komanda.business.core.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
+import com.komanda.business.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,8 +21,13 @@ class OrderAnnouncer(
 ) : TextToSpeech.OnInitListener {
 
     private val tag = "OrderAnnouncer"
+    private val appContext = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private var cancellationPlayer: MediaPlayer? = null
+    private var pendingCancellations = 0
+    private var hasSpanishVoice = false
     private var tts: TextToSpeech? = TextToSpeech(
-        context.applicationContext,
+        appContext,
         this,
         GOOGLE_TTS_ENGINE
     )
@@ -41,6 +50,7 @@ class OrderAnnouncer(
             // Pick the most natural Spanish voice instead of the engine's default locale
             // voice, which is usually the flat/robotic one.
             selectNaturalSpanishVoice()
+            hasSpanishVoice = tts?.voice?.locale?.language == "es"
 
             tts?.setSpeechRate(0.95f) // Slightly slower for clarity in noisy restaurants
             tts?.setPitch(1.0f)
@@ -62,6 +72,9 @@ class OrderAnnouncer(
 
                 override fun onError(utteranceId: String?) {
                     Log.e(tag, "TTS error speaking: $utteranceId")
+                    if (utteranceId?.startsWith(CANCELLATION_PREFIX) == true) {
+                        main.post { playCancellationFallback() }
+                    }
                 }
             })
 
@@ -69,7 +82,7 @@ class OrderAnnouncer(
                 _isInitialized.value = true
                 pendingAnnouncements.toList().also { pendingAnnouncements.clear() }
             }
-            queuedAnnouncements.forEach(::speakNow)
+            queuedAnnouncements.forEach { speakNow(it) }
             Log.i(tag, "TextToSpeech successfully initialized with Spanish locale.")
         } else {
             Log.e(tag, "Failed to initialize TextToSpeech engine. Status: $status")
@@ -125,6 +138,41 @@ class OrderAnnouncer(
 
     fun announceOrderDelivered() = speak("Pedido entregado")
 
+    fun announceOrderCancelled(purchaseNumber: String) {
+        val message = "Atención. Se canceló el pedido número $purchaseNumber."
+        if (!_isInitialized.value || !hasSpanishVoice ||
+            speakNow(message, CANCELLATION_PREFIX) != TextToSpeech.SUCCESS
+        ) {
+            playCancellationFallback()
+        }
+    }
+
+    private fun playCancellationFallback() {
+        if (tts == null) return
+        if (cancellationPlayer != null) {
+            pendingCancellations++
+            return
+        }
+        val player = MediaPlayer.create(appContext, R.raw.kitchen_cancelled) ?: return
+        cancellationPlayer = player
+        player.setOnErrorListener { failed, _, _ ->
+            failed.release()
+            cancellationPlayer = null
+            pendingCancellations = 0
+            true
+        }
+        player.setOnCompletionListener {
+            if (pendingCancellations > 0) {
+                pendingCancellations--
+                it.start()
+            } else {
+                it.release()
+                cancellationPlayer = null
+            }
+        }
+        player.start()
+    }
+
     private fun speak(text: String) {
         synchronized(lock) {
             if (!_isInitialized.value) {
@@ -136,10 +184,8 @@ class OrderAnnouncer(
         speakNow(text)
     }
 
-    private fun speakNow(text: String) {
-        val utteranceId = UUID.randomUUID().toString()
-        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, utteranceId)
-    }
+    private fun speakNow(text: String, prefix: String = "") =
+        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, prefix + UUID.randomUUID())
 
     fun shutdown() {
         synchronized(lock) {
@@ -148,8 +194,12 @@ class OrderAnnouncer(
         tts?.stop()
         tts?.shutdown()
         tts = null
+        cancellationPlayer?.release()
+        cancellationPlayer = null
+        pendingCancellations = 0
         _isInitialized.value = false
     }
 }
 
 private const val GOOGLE_TTS_ENGINE = "com.google.android.tts"
+private const val CANCELLATION_PREFIX = "cancellation-"

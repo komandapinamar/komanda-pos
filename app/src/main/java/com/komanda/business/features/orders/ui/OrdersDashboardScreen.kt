@@ -107,7 +107,8 @@ fun OrdersDashboardScreen(
     onOpenHistory: () -> Unit,
     onOpenBackoffice: (() -> Unit)? = null,
     tenantName: String? = null,
-    onCollectCash: ((AdminDashboardOrder) -> Unit)? = null
+    onCollectCash: ((AdminDashboardOrder) -> Unit)? = null,
+    onAnnounceCancellation: (String) -> Unit = {}
 ) {
     DisposableEffect(onVisibilityChange) {
         onVisibilityChange(true)
@@ -137,6 +138,10 @@ fun OrdersDashboardScreen(
 
     if (kitchenMode) {
         KitchenOrderBell(orderManager)
+        KitchenCancellationAlerts(orderManager) { ticket ->
+            if (orderToPrint?.id == ticket.id) orderToPrint = null
+            onAnnounceCancellation(ticket.purchaseNumber)
+        }
         // El tablero y sus acciones quedan fuera de la composición, incluso al cargar o fallar la conexión.
         val kitchenOrders = remember(orders) { orders.filter { it.isInKitchenStage } }
         val productTotals = remember(orders) { AdminDashboardOrder.aggregateKitchenProducts(orders) }
