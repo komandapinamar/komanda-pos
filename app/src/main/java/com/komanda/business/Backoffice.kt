@@ -3,11 +3,15 @@ package com.komanda.business
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -86,7 +90,19 @@ private fun StaffGate(
     val scope = rememberCoroutineScope()
     AlertDialog(onDismissRequest = onBack, title = { Text("Acceder al backoffice") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(email, { email = it }, enabled = !busy, label = { Text("Usuario o correo del personal") }, singleLine = true)
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                enabled = !busy,
+                label = { Text("Usuario o correo del personal") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Next
+                )
+            )
             OutlinedTextField(password, { password = it }, enabled = !busy, label = { Text("Contraseña") },
                 singleLine = true, visualTransformation = PasswordVisualTransformation())
             error?.let { Text(it) }
