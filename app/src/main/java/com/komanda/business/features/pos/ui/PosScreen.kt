@@ -37,9 +37,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.komanda.business.core.network.CatalogItemDto
+import com.komanda.business.features.pos.CartSelection
 import com.komanda.business.features.pos.DirectOrderResult
 import com.komanda.business.features.pos.PosManager
 import com.komanda.business.features.pos.Promotion
+import com.komanda.business.features.pos.hasChoices
+import com.komanda.business.features.pos.productCounts
 import com.komanda.business.ui.theme.*
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -54,19 +57,26 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
     val quote = promotion.quote
     val categories by posManager.categories.collectAsState()
     val items by posManager.items.collectAsState()
-    val quantities by posManager.quantities.collectAsState()
+    val cart by posManager.cart.collectAsState()
+    val quantities = remember(cart) { cart.productCounts() }
+    val catalog = remember(items) { items.associateBy { it.id } }
     val loading by posManager.isLoading.collectAsState()
     val submitting by posManager.submitting.collectAsState()
     var reviewing by rememberSaveable { mutableStateOf(false) }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
-    var error by remember(quantities, promotion.input, promotion.checking) { mutableStateOf<String?>(null) }
-    val count = quantities.values.sum()
-    val selected = items.filter { (quantities[it.id] ?: 0) > 0 }
+    var editor by remember { mutableStateOf<OptionEditor?>(null) }
+    var error by remember(cart, promotion.input, promotion.checking) { mutableStateOf<String?>(null) }
+    val cartError = remember(cart, items) { posManager.cartError() }
+    val count = cart.values.sum()
     val money = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("es-AR")).apply { maximumFractionDigits = 2 } }
     fun amount(value: BigDecimal) = "$" + money.format(value)
     fun price(item: CatalogItemDto) = item.price.toBigDecimalOrNull() ?: BigDecimal.ZERO
-    fun line(item: CatalogItemDto) = price(item) * (quantities[item.id] ?: 0).toBigDecimal()
-    val payable = amount(quote?.total ?: selected.sumOf { line(it) })
+    val subtotal = remember(cart, catalog) {
+        cart.entries.sumOf { (line, quantity) ->
+            catalog[line.itemId]?.let { line.unitPrice(it) * quantity.toBigDecimal() } ?: BigDecimal.ZERO
+        }
+    }
+    val payable = if (cartError == null) amount(quote?.total ?: subtotal) else "—"
     val groups = categories.filter { cat -> items.any { it.categoryId == cat.id } }
     val filter = groups.firstOrNull { it.id == categoryId }
     val visible = if (filter == null) items else items.filter { it.categoryId == filter.id }
@@ -94,10 +104,27 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
     LaunchedEffect(posManager) { posManager.loadCatalog() }
     BackHandler(reviewing) { if (!submitting) reviewing = false }
 
+    editor?.let { edit ->
+        catalog[edit.itemId]?.let { product ->
+            ProductOptionsDialog(
+                item = product,
+                previous = edit.previous,
+                quantity = cart[edit.previous] ?: 1,
+                amount = ::amount,
+                onCancel = { editor = null },
+                onConfirm = { selection ->
+                    if (edit.previous == null) posManager.addUnit(selection)
+                    else posManager.changeOptions(edit.previous, selection)
+                    editor = null
+                }
+            )
+        }
+    }
+
     Scaffold(modifier = Modifier.imePadding(), containerColor = Zinc950, bottomBar = {
         Surface(color = Zinc900) {
             Column {
-                error?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Red400) }
+                (cartError ?: error)?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Red400) }
                 Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -112,7 +139,7 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
                     }
                     Button(
                         enabled = count > 0 && !submitting &&
-                            (!reviewing || promotion.readyForCheckout(posManager.canPreviewDiscount)),
+                            (!reviewing || (!loading && cartError == null && promotion.readyForCheckout(posManager.canPreviewCartDiscount))),
                         colors = ButtonDefaults.buttonColors(containerColor = KomandaTokens.AccentTertiary, contentColor = Zinc950),
                         modifier = Modifier.heightIn(min = 52.dp),
                         onClick = {
@@ -140,35 +167,23 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
             }
             if (reviewing) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-                    if (selected.isEmpty()) item { Text("El carrito está vacío.", color = Zinc300) }
+                    if (cart.isEmpty()) item { Text("El carrito está vacío.", color = Zinc300) }
                     if (count > 0) item {
                         PromotionField(
                             promotion = promotion,
-                            canPreview = posManager.canPreviewDiscount,
+                            canPreview = posManager.canPreviewCartDiscount,
                             enabled = !submitting,
                             amount = ::amount,
                             onChange = posManager::setDiscountCode,
                             onApply = { scope.launch { posManager.applyDiscount() } }
                         )
                     }
-                    items(selected, key = { it.id }) { item ->
-                        val quantity = quantities[item.id] ?: 0
-                        Surface(color = Zinc900, shape = RoundedCornerShape(14.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                    Text(item.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(amount(line(item)), color = Zinc300)
-                                }
-                                IconButton(enabled = !submitting, onClick = { posManager.removeUnit(item.id) }) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Quitar una unidad de ${item.name}")
-                                }
-                                Text(quantity.toString(), color = KomandaTokens.AccentTertiary,
-                                    fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                IconButton(enabled = !submitting && quantity < 50, onClick = { posManager.addUnit(item.id) }) {
-                                    Icon(Icons.Default.Add, contentDescription = "Sumar una unidad de ${item.name}")
-                                }
-                            }
-                        }
+                    items(cart.entries.toList(), key = { (line, _) -> line.key }) { (line, quantity) ->
+                        CartLine(
+                            manager = posManager, line = line, item = catalog[line.itemId], quantity = quantity,
+                            enabled = !submitting, canAdd = (quantities[line.itemId] ?: 0) < 50, amount = ::amount,
+                            edit = { editor = OptionEditor(line.itemId, line) }
+                        )
                     }
                     item { OptionalOrderDetails(posManager, enabled = !submitting) }
                 }
@@ -189,7 +204,10 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(visible, key = { it.id }) { item ->
-                            ProductTile(item.name, amount(price(item)), quantities[item.id] ?: 0) { posManager.addUnit(item.id) }
+                            ProductTile(item, amount(price(item)), quantities[item.id] ?: 0) {
+                                if (item.hasChoices) editor = OptionEditor(item.id)
+                                else posManager.addUnit(CartSelection(item.id))
+                            }
                         }
                     }
                 }
@@ -199,15 +217,72 @@ fun PosScreen(posManager: PosManager, onOrderCreated: () -> Unit, onBack: () -> 
 }
 
 @Composable
-private fun ProductTile(name: String, price: String, count: Int, add: () -> Unit) {
+private fun CartLine(
+    manager: PosManager,
+    line: CartSelection,
+    item: CatalogItemDto?,
+    quantity: Int,
+    enabled: Boolean,
+    canAdd: Boolean,
+    amount: (BigDecimal) -> String,
+    edit: () -> Unit
+) {
+    val valid = item != null && line.validFor(item)
+    val choices = item?.let { line.options(it).joinToString(" · ") { option -> option.name } }.orEmpty()
+    val description = listOfNotNull(item?.name, choices.takeIf { it.isNotEmpty() }).joinToString(", ")
+    Surface(color = Zinc900, shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(item?.name ?: "Producto no disponible", color = Color.White,
+                    fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                if (item != null) {
+                    if (valid) {
+                        if (line.optionIds.isNotEmpty()) {
+                            Text(choices, color = Zinc300)
+                        }
+                        Text(amount(line.unitPrice(item) * quantity.toBigDecimal()), color = Zinc300)
+                    } else {
+                        Text("Las opciones cambiaron", color = Red400)
+                    }
+                    if (item.hasChoices || !valid) {
+                        TextButton(enabled = enabled, onClick = edit) {
+                            Text("Cambiar opciones", color = KomandaTokens.AccentTertiary)
+                        }
+                    }
+                }
+            }
+            if (!valid) {
+                TextButton(enabled = enabled, onClick = { manager.removeLine(line) }) {
+                    Text("Quitar ×$quantity", color = Red400)
+                }
+            } else {
+                IconButton(enabled = enabled, onClick = { manager.removeUnit(line) }) {
+                    Icon(Icons.Default.Remove, contentDescription = "Quitar una unidad de $description")
+                }
+                Text(quantity.toString(), color = KomandaTokens.AccentTertiary,
+                    fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                IconButton(enabled = enabled && canAdd,
+                    onClick = { manager.addUnit(line) }) {
+                    Icon(Icons.Default.Add, contentDescription = "Sumar una unidad de $description")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductTile(item: CatalogItemDto, price: String, count: Int, add: () -> Unit) {
     Card(onClick = add, enabled = count < 50,
         modifier = Modifier.aspectRatio(1f).semantics { stateDescription = "$count en el carrito" },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Zinc900, disabledContainerColor = Zinc900),
         border = if (count > 0) BorderStroke(2.dp, KomandaTokens.PrismRingBrush) else BorderStroke(1.dp, Zinc700)) {
         Column(Modifier.fillMaxSize().padding(14.dp)) {
-            Text(name, Modifier.weight(1f), color = Color.White, fontSize = 23.sp, lineHeight = 26.sp,
+            Text(item.name, Modifier.weight(1f), color = Color.White, fontSize = 23.sp, lineHeight = 26.sp,
                 fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
+            if (item.hasChoices) {
+                Text("Elegir opciones", color = KomandaTokens.AccentTertiary, fontWeight = FontWeight.Medium)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(price, Modifier.weight(1f), color = Zinc300, fontSize = 18.sp)
                 if (count > 0) Surface(color = KomandaTokens.AccentTertiary, shape = CircleShape) {

@@ -24,6 +24,7 @@ import com.komanda.business.core.network.MobileTenantDto
 import com.komanda.business.core.network.MobileContextResponse
 import com.komanda.business.core.network.RefundCashRequest
 import com.komanda.business.core.network.RefundCashResponse
+import com.komanda.business.core.network.StorefrontCatalogDto
 import com.komanda.business.core.network.TenantOrderResponse
 import com.komanda.business.core.network.TenantOrdersListResponse
 import com.komanda.business.core.network.TransitionOrderRequest
@@ -108,8 +109,11 @@ class FakeKomandaApi : KomandaApi {
     override suspend fun listCategories(tenantId: String): Response<CatalogResponse<CatalogCategoryDto>> =
         Response.success(CatalogResponse(emptyList()))
 
-    override suspend fun listItems(tenantId: String): Response<CatalogResponse<CatalogItemDto>> =
+    override suspend fun listItems(tenantId: String, include: String?): Response<CatalogResponse<CatalogItemDto>> =
         Response.success(CatalogResponse(emptyList()))
+
+    override suspend fun storefrontCatalog(tenantSlug: String): Response<StorefrontCatalogDto> =
+        error("Unexpected storefront request")
 
     override suspend fun updateCatalogItem(
         tenantId: String, itemId: String, ifMatch: String, body: UpdateCatalogItemRequest

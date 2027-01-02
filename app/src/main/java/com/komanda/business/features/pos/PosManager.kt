@@ -3,6 +3,7 @@ package com.komanda.business.features.pos
 import android.util.Log
 import com.komanda.business.core.model.AdminDashboardOrder
 import com.komanda.business.core.model.orderTrackingUrl
+import com.komanda.business.core.network.AddonGroupDto
 import com.komanda.business.core.network.CatalogCategoryDto
 import com.komanda.business.core.network.CatalogItemDto
 import com.komanda.business.core.network.CreateDirectOrderRequest
@@ -16,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 
 sealed class DirectOrderResult {
@@ -30,7 +32,8 @@ class PosManager(
     private val tenantName: String = "Komanda",
     private val baseUrl: String = "",
     private val attemptStore: CheckoutAttemptStore? = null,
-    val canPreviewDiscount: Boolean
+    private val canPreviewDiscount: Boolean,
+    private val tenantSlug: String? = null
 ) {
 
     private val tag = "PosManager"
@@ -44,8 +47,14 @@ class PosManager(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _quantities = MutableStateFlow<Map<String, Int>>(emptyMap())
-    val quantities: StateFlow<Map<String, Int>> = _quantities.asStateFlow()
+    private val _cart = MutableStateFlow<Map<CartSelection, Int>>(emptyMap())
+    val cart = _cart.asStateFlow()
+    val quantities = cart.map { it.productCounts() }
+
+    // En servidores anteriores, solo el alta del pedido calcula los adicionales del POS.
+    private var previewSupportsOptions = false
+    val canPreviewCartDiscount: Boolean
+        get() = canPreviewDiscount && (previewSupportsOptions || _cart.value.keys.none { it.optionIds.isNotEmpty() })
 
     private val _customerName = MutableStateFlow("")
     val customerName: StateFlow<String> = _customerName.asStateFlow()
@@ -68,10 +77,18 @@ class PosManager(
             }
 
             val previous = _items.value
-            val itemRes = api.listItems(tenantId)
-            if (itemRes.isSuccessful && itemRes.body() != null && _items.value === previous) {
-                replaceCatalogItems(itemRes.body()!!.data.filter { it.status == "active" })
+            val itemRes = api.listItems(tenantId, include = "addonGroups")
+            val active = itemRes.body()?.data?.filter { it.status == "active" } ?: return
+            val includesGroups = active.any { it.addonGroups != null }
+            val next = if (includesGroups || active.isEmpty() || tenantSlug.isNullOrBlank()) active else {
+                val groups = storefrontOptions(tenantSlug) ?: previous.associate { it.id to it.addonGroups }
+                active.map { it.copy(addonGroups = groups[it.id]) }
             }
+            if (_items.value !== previous) return
+            previewSupportsOptions = includesGroups
+            replaceCatalogItems(next)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(tag, "Failed to load catalog", e)
         } finally {
@@ -79,44 +96,73 @@ class PosManager(
         }
     }
 
+    private suspend fun storefrontOptions(slug: String): Map<String, List<AddonGroupDto>>? {
+        return try {
+            val response = api.storefrontCatalog(slug)
+            response.errorBody()?.close()
+            val catalog = response.body() ?: return null
+            if (catalog.tenant.slug != slug) return null
+            // Solo completar opciones. Productos y precios base siempre provienen del catálogo autenticado.
+            catalog.categories.flatMap { it.items }
+                .filter { it.tenantId == tenantId }
+                .associate { it.id to it.addonGroups }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun onProductSaved(item: CatalogItemDto) {
         if (item.status != "active") return
-        replaceCatalogItems(_items.value.map { if (it.id == item.id) item else it })
+        // El PATCH del editor no devuelve los adicionales de la consulta de mostrador.
+        replaceCatalogItems(_items.value.map { if (it.id == item.id) item.copy(addonGroups = it.addonGroups) else it })
     }
 
     private fun replaceCatalogItems(next: List<CatalogItemDto>) {
         val promotion = _promotion.value
         if (promotion.quote != null || promotion.checking) {
-            val selected = _quantities.value
+            val selected = _cart.value.keys.mapTo(mutableSetOf()) { it.itemId }
             fun discountInputs(items: List<CatalogItemDto>) = items.asSequence()
                 .filter { it.id in selected }
-                .associate { it.id to (it.categoryId to it.price.toBigDecimalOrNull()?.stripTrailingZeros()) }
+                .associate { it.id to Triple(it.categoryId, it.price.toBigDecimalOrNull()?.stripTrailingZeros(), it.addonGroups) }
 
             if (discountInputs(_items.value) != discountInputs(next)) invalidatePromotion()
         }
         _items.value = next
     }
 
-    fun addUnit(itemId: String) = handleQuantityChange(itemId, (_quantities.value[itemId] ?: 0) + 1)
+    fun addUnit(selection: CartSelection) {
+        val current = _cart.value
+        if (current.entries.sumOf { if (it.key.itemId == selection.itemId) it.value else 0 } >= 50) return
+        changeCart(current + (selection to (current.getOrDefault(selection, 0) + 1)))
+    }
 
-    fun removeUnit(itemId: String) = handleQuantityChange(itemId, (_quantities.value[itemId] ?: 0) - 1)
+    fun removeUnit(selection: CartSelection) {
+        val current = _cart.value
+        val count = current[selection] ?: return
+        changeCart(if (count == 1) current - selection else current + (selection to (count - 1)))
+    }
 
-    fun handleQuantityChange(itemId: String, value: Int) {
-        val next = _quantities.value.toMutableMap()
-        if (value <= 0) {
-            next.remove(itemId)
-        } else {
-            next[itemId] = value.coerceAtMost(50)
-        }
-        if (next == _quantities.value) return
-        _quantities.value = next
+    fun removeLine(selection: CartSelection) = changeCart(_cart.value - selection)
+
+    fun changeOptions(previous: CartSelection, selection: CartSelection) {
+        val current = _cart.value
+        val count = current[previous] ?: return
+        if (previous == selection || previous.itemId != selection.itemId) return
+        changeCart(current - previous + (selection to (current.getOrDefault(selection, 0) + count)))
+    }
+
+    private fun changeCart(next: Map<CartSelection, Int>) {
+        if (_submitting.value || next == _cart.value) return
+        _cart.value = next
         invalidatePromotion()
     }
 
     private fun invalidatePromotion() {
         val current = _promotion.value
         _promotion.value = when {
-            _quantities.value.isEmpty() -> Promotion()
+            _cart.value.isEmpty() -> Promotion()
             current.quote != null || current.checking ->
                 Promotion(current.input, error = "El pedido cambió. Volvé a aplicar el código.")
             else -> Promotion(current.input)
@@ -133,10 +179,14 @@ class PosManager(
 
     suspend fun applyDiscount() {
         val current = _promotion.value
-        if (!canPreviewDiscount || !current.canApply || _submitting.value || selectedCount == 0) return
+        if (!canPreviewCartDiscount || !current.canApply || _submitting.value || selectedCount == 0) return
+        cartError()?.let {
+            _promotion.value = Promotion(current.input, error = it)
+            return
+        }
 
         val request = DiscountPreviewRequest(
-            items = _quantities.value.map { (id, count) -> DiscountPreviewItem(id, count) },
+            items = _cart.value.map { (line, count) -> DiscountPreviewItem(line.itemId, count, line.requestOptions) },
             discountCode = current.code
         )
         val checking = Promotion(current.code, checking = true)
@@ -144,7 +194,12 @@ class PosManager(
         val result = try {
             val response = api.previewDiscount(tenantId, request)
             response.errorBody()?.close()
-            response.body()?.toPromotion(current.code) ?: Promotion(current.code, error = PREVIEW_FAILED)
+            if (response.code() == 400 && _promotion.value === checking) {
+                loadCatalog()
+                Promotion(current.code, error = cartError() ?: PREVIEW_FAILED)
+            } else {
+                response.body()?.toPromotion(current.code) ?: Promotion(current.code, error = PREVIEW_FAILED)
+            }
         } catch (e: CancellationException) {
             if (_promotion.value === checking) _promotion.value = current
             throw e
@@ -159,22 +214,33 @@ class PosManager(
     }
 
     fun clearForm() {
-        _quantities.value = emptyMap()
+        _cart.value = emptyMap()
         _customerName.value = ""
         _promotion.value = Promotion()
         _notes.value = ""
     }
 
     val selectedCount: Int
-        get() = _quantities.value.values.sum()
+        get() = _cart.value.values.sum()
+
+    internal fun cartError(): String? {
+        if (_cart.value.size > 100) return "El pedido admite hasta 100 líneas. Revisá el carrito."
+        val catalog = _items.value.associateBy { it.id }
+        for (line in _cart.value.keys) {
+            val item = catalog[line.itemId] ?: return "Quitá del carrito el producto que ya no está disponible."
+            if (!line.validFor(item)) return "Revisá las opciones de «${item.name}» antes de continuar."
+        }
+        return null
+    }
 
     suspend fun submitDirectOrder(): DirectOrderResult {
         if (selectedCount == 0) {
             return DirectOrderResult.Error("Seleccioná al menos un producto.")
         }
+        cartError()?.let { return DirectOrderResult.Error(it) }
 
         val promo = _promotion.value
-        if (!promo.readyForCheckout(canPreviewDiscount)) {
+        if (!promo.readyForCheckout(canPreviewCartDiscount)) {
             return DirectOrderResult.Error("Revisá el código promocional antes de crear el pedido.")
         }
         if (!_submitting.compareAndSet(false, true)) {
@@ -188,15 +254,10 @@ class PosManager(
     }
 
     private suspend fun createOrder(discountCode: String?): DirectOrderResult {
-        val requestItems = _quantities.value
-            .filter { it.value > 0 }
-            .map { (resourceId, quantity) ->
-                DirectOrderItemRequest(
-                    kind = "item",
-                    resourceId = resourceId,
-                    quantity = quantity
-                )
-            }
+        val cart = _cart.value
+        val requestItems = cart.map { (line, quantity) ->
+            DirectOrderItemRequest(resourceId = line.itemId, quantity = quantity, optionIds = line.requestOptions)
+        }
 
         val customerName = _customerName.value.trim().ifBlank { "NN" }
         val notes = _notes.value.trim().ifBlank { null }
@@ -207,9 +268,7 @@ class PosManager(
             discountCode = discountCode
         )
 
-        val itemsList = _quantities.value
-            .filter { it.value > 0 }
-            .map { it.key to it.value }
+        val itemsList = cart.map { (line, quantity) -> line.key to quantity }
         val cartHash = CheckoutAttemptStore.computeCartHash(itemsList, customerName, notes, discountCode)
         val attempt = attemptStore?.getOrStartAttempt(tenantId, cartHash)
         val idempotencyKey = attempt?.idempotencyKey ?: UUID.randomUUID().toString()
@@ -224,11 +283,21 @@ class PosManager(
             if (!response.isSuccessful || response.body() == null) {
                 response.errorBody()?.close()
                 attempt?.let { attemptStore?.markAttemptUnknown(tenantId, it) }
+                if (response.code() == 400 || response.code() == 409) {
+                    loadCatalog()
+                    cartError()?.let { return DirectOrderResult.Error(it) }
+                }
                 if (discountCode != null && response.code() in listOf(409, 422)) {
                     _promotion.value = Promotion(_promotion.value.input)
                     return DirectOrderResult.Error("No se pudo crear el pedido. Revisá el código y los productos.")
                 }
-                return DirectOrderResult.Error("No se pudo crear el pedido. Volvé a intentarlo.")
+                val message = when (response.code()) {
+                    400 -> "Revisá los productos y sus opciones antes de volver a intentar."
+                    409 -> "Revisá la disponibilidad y el stock de los productos."
+                    422 -> "Revisá los productos, las cantidades y las notas del pedido."
+                    else -> "No se pudo crear el pedido. Volvé a intentarlo."
+                }
+                return DirectOrderResult.Error(message)
             }
 
             val order = response.body()!!.toDashboardOrder()

@@ -1,0 +1,70 @@
+name: APK de Komanda POS para Android y Telpo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'komandapinamar/komanda-pos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compilar para Android 9 o posterior sin claves
+        run: |
+          ./gradlew --no-daemon --max-workers=3 -Dorg.gradle.java.home="$JAVA_HOME_17_X64" \
+            -PtelpoApk=true :app:assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: telpo-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: raspberry-pi
+    steps:
+      # Las dos ediciones de GitHub comparten certificado. El entorno de firma no ejecuta Gradle.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: telpo-unsigned
+      - name: Firmar y comprobar el APK de mostrador
+        env:
+          PI_KEYSTORE_BASE64: ${{ secrets.PI_KEYSTORE_BASE64 }}
+          PI_STORE_PASSWORD: ${{ secrets.PI_STORE_PASSWORD }}
+          PI_LINEAGE_BASE64: ${{ secrets.PI_LINEAGE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key.p12" "$dir/lineage"' EXIT
+          printf %s "$PI_KEYSTORE_BASE64" | base64 -d > "$dir/key.p12"
+          printf %s "$PI_LINEAGE_BASE64" | base64 -d > "$dir/lineage"
+          apk=KomandaPOS-Telpo.apk
+          "$tools/apksigner" sign --ks "$dir/key.p12" --ks-pass env:PI_STORE_PASSWORD \
+            --lineage "$dir/lineage" --rotation-min-sdk-version 28 \
+            --v1-signing-enabled false --v2-signing-enabled false --v4-signing-enabled false \
+            --out "$apk" app-release-unsigned.apk
+          "$tools/apksigner" verify --print-certs "$apk" > "$dir/certs"
+          grep -Fq 'certificate SHA-256 digest: 2c657bcdfd309c67ec707c7ebc5e1cc54b6ddf6fd065efa7b4537566a3fa2131' "$dir/certs"
+          "$tools/aapt" dump badging "$apk" > "$dir/badging"
+          grep -Fq "package: name='com.komanda.pos'" "$dir/badging"
+          grep -Fxq "sdkVersion:'28'" "$dir/badging"
+          if grep -Fq 'android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION' "$dir/badging"; then exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: telpo-signed
+          path: KomandaPOS-Telpo.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

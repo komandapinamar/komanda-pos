@@ -43,8 +43,9 @@ class ProductEditorTest {
             return categoryResult
         }
 
-        override suspend fun listItems(tenantId: String): Response<CatalogResponse<CatalogItemDto>> {
+        override suspend fun listItems(tenantId: String, include: String?): Response<CatalogResponse<CatalogItemDto>> {
             assertEquals("shop", tenantId)
+            assertNull(include)
             return Response.success(CatalogResponse(products))
         }
 

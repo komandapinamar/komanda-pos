@@ -45,7 +45,7 @@ class BackofficeAccessTest {
         assertEquals("temporary", token)
         calls += "client"
         object : KomandaApi by FakeKomandaApi() {
-            override suspend fun listItems(tenantId: String): Response<CatalogResponse<CatalogItemDto>> {
+            override suspend fun listItems(tenantId: String, include: String?): Response<CatalogResponse<CatalogItemDto>> {
                 calls += "catalog:$tenantId"
                 return Response.success(CatalogResponse(emptyList()))
             }

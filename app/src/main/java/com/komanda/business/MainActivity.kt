@@ -333,10 +333,12 @@ class MainActivity : ComponentActivity() {
 
                         val attemptStore = remember { CheckoutAttemptStore(this@MainActivity) }
 
-                        val role = state.activeTenants.firstOrNull { it.id == session.tenantId }?.role
-                        val posMgr = remember(session.tenantId, currentBaseUrl, role) {
+                        val activeTenant = state.activeTenants.firstOrNull { it.id == session.tenantId }
+                        val role = activeTenant?.role
+                        val posMgr = remember(session.tenantId, currentBaseUrl, role, activeTenant?.slug) {
                             PosManager(
                                 tenantId = session.tenantId,
+                                tenantSlug = activeTenant?.slug,
                                 api = api,
                                 printerRouter = printerRouter,
                                 tenantName = session.tenantName,
