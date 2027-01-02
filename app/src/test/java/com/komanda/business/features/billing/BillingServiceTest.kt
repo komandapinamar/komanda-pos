@@ -9,6 +9,7 @@ import com.squareup.moshi.Moshi
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
+import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Response
 import java.io.IOException
 
@@ -50,6 +51,15 @@ class BillingServiceTest {
         assertTrue(service.confirm("other", preview) is BillingResult.Error)
         assertEquals(BillingResult.Success(approved), service.confirm("chosen", preview))
         assertEquals(listOf("GET my-shop chosen", "GET my-shop other", "POST my-shop chosen"), calls)
+    }
+
+    @Test fun pendingVoucherOnAnotherOrderIsNotReportedAsAPaymentError() = runBlocking {
+        val api = object : KomandaApi by FakeKomandaApi() {
+            override suspend fun createInvoice(tenantId: String, orderId: String, body: CreateInvoiceRequest) =
+                Response.error<InvoiceResponse>(409, """{"code":"INVOICE_POINT_BUSY"}""".toResponseBody())
+        }
+        val result = BillingService(api, "shop", "Shop") { error("Unexpected print") }.confirm("chosen", preview)
+        assertTrue((result as BillingResult.Error).message.contains("otra factura pendiente"))
     }
 
     @Test fun lostResponseDoesNotTriggerAnotherPost() = runBlocking {

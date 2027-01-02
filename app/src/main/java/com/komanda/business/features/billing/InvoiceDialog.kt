@@ -75,8 +75,8 @@ fun InvoiceDialog(orderId: String, service: BillingService, onClose: () -> Unit)
                             "pending" -> "Solicitud en curso. Consultá el estado en unos segundos."
                             "uncertain" -> "Sin confirmación. Al reintentar se usará la misma solicitud para evitar duplicados."
                             "failed" -> "Falló la emisión. Revisá la configuración antes de reintentar."
-                            "rejected" -> "Factura rechazada. Revisá el motivo en Factura SDK."
-                            "cancelled" -> "Solicitud cancelada en Factura SDK."
+                            "rejected" -> "Factura rechazada. Revisá los datos fiscales del comercio."
+                            "cancelled" -> "Solicitud de factura cancelada."
                             else -> "No pudimos verificar el estado."
                         })
                     }
