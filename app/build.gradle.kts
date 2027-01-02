@@ -105,6 +105,10 @@ android {
 }
 
 androidComponents {
+    // El APK de GitHub usa la firma rotada (v3). El bundle de Play conserva su mínimo.
+    if (providers.gradleProperty("telpoApk").orNull == "true") {
+        beforeVariants(selector().withBuildType("release")) { it.minSdk = 28 }
+    }
     beforeVariants(selector().withBuildType("pi")) {
         it.minSdk = 31
         it.hostTests.getValue(com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE).enable = true
