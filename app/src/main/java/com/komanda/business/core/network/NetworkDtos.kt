@@ -118,7 +118,8 @@ data class TransitionOrderRequest(
 data class DirectOrderItemRequest(
     val kind: String = "item",
     val resourceId: String,
-    val quantity: Int
+    val quantity: Int,
+    val optionIds: List<String>? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -136,7 +137,11 @@ data class CreateDirectOrderRequest(
 )
 
 @JsonClass(generateAdapter = true)
-data class DiscountPreviewItem(val catalogItemId: String, val quantity: Int)
+data class DiscountPreviewItem(
+    val catalogItemId: String,
+    val quantity: Int,
+    val optionIds: List<String>? = null
+)
 
 @JsonClass(generateAdapter = true)
 data class DiscountPreviewRequest(
@@ -177,7 +182,37 @@ data class CatalogItemDto(
     val stockQuantity: Int = 0,
     val status: String = "active",
     val version: Int? = null,
-    val itemType: String = "unit"
+    val itemType: String = "unit",
+    // null distingue una API anterior de un producto explícitamente sin adicionales.
+    val addonGroups: List<AddonGroupDto>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class StorefrontCatalogDto(val tenant: StorefrontTenantDto, val categories: List<StorefrontCategoryDto>)
+
+@JsonClass(generateAdapter = true)
+data class StorefrontTenantDto(val slug: String)
+
+@JsonClass(generateAdapter = true)
+data class StorefrontCategoryDto(val items: List<StorefrontItemDto>)
+
+@JsonClass(generateAdapter = true)
+data class StorefrontItemDto(val tenantId: String, val id: String, val addonGroups: List<AddonGroupDto>)
+
+@JsonClass(generateAdapter = true)
+data class AddonGroupDto(
+    val id: String,
+    val name: String,
+    val minSelected: Int,
+    val maxSelected: Int,
+    val options: List<AddonOptionDto>
+)
+
+@JsonClass(generateAdapter = true)
+data class AddonOptionDto(
+    val id: String,
+    val name: String,
+    val priceDelta: String
 )
 
 @JsonClass(generateAdapter = true)

@@ -11,6 +11,7 @@ import com.komanda.business.core.network.KomandaApi
 import com.komanda.business.core.network.TenantOrderResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -32,7 +33,7 @@ class PosManagerPromotionTest {
         subtotal = "100.00", discountTotal = "25.50", total = "74.50", createdAt = "", updatedAt = ""
     ))
     private val api = object : KomandaApi by FakeKomandaApi() {
-        override suspend fun listItems(tenantId: String) = Response.success(CatalogResponse(catalog()))
+        override suspend fun listItems(tenantId: String, include: String?) = Response.success(CatalogResponse(catalog()))
 
         override suspend fun previewDiscount(tenantId: String, body: DiscountPreviewRequest): Response<DiscountPreviewResponse> {
             assertEquals("shop", tenantId)
@@ -48,8 +49,9 @@ class PosManagerPromotionTest {
         }
     }
 
-    private fun cart(canPreview: Boolean = true) = PosManager("shop", api, canPreviewDiscount = canPreview).apply {
-        handleQuantityChange("coffee", 2)
+    private suspend fun cart(canPreview: Boolean = true) = PosManager("shop", api, canPreviewDiscount = canPreview).apply {
+        loadCatalog()
+        repeat(2) { addUnit(CartSelection("coffee")) }
         setDiscountCode("  verano  ")
     }
 
@@ -112,7 +114,7 @@ class PosManagerPromotionTest {
     @Test fun changingQuantitiesOrCodeRequiresANewPreviewAndEmptyingClearsIt() = runTest {
         val pos = cart()
         pos.applyDiscount()
-        pos.removeUnit("coffee")
+        pos.removeUnit(CartSelection("coffee"))
         assertNull(pos.promotion.value.quote)
         assertTrue(pos.submitDirectOrder() is DirectOrderResult.Error)
         pos.applyDiscount()
@@ -120,7 +122,7 @@ class PosManagerPromotionTest {
         pos.setDiscountCode("OTRO")
         assertNull(pos.promotion.value.quote)
         assertTrue(pos.submitDirectOrder() is DirectOrderResult.Error)
-        pos.removeUnit("coffee")
+        pos.removeUnit(CartSelection("coffee"))
         assertEquals(Promotion(), pos.promotion.value)
         assertTrue(orders.isEmpty())
     }
@@ -135,7 +137,7 @@ class PosManagerPromotionTest {
         pos.onProductSaved(updated)
 
         assertEquals(listOf(updated, cake), pos.items.value)
-        assertEquals(mapOf("coffee" to 2), pos.quantities.value)
+        assertEquals(mapOf("coffee" to 2), pos.quantities.first())
         assertEquals("Julia", pos.customerName.value)
         assertEquals("Para llevar", pos.notes.value)
         assertEquals("VERANO", pos.promotion.value.code)
@@ -213,7 +215,7 @@ class PosManagerPromotionTest {
         val first = launch(start = CoroutineStart.UNDISPATCHED) { pos.applyDiscount() }
         assertTrue(pos.promotion.value.checking)
         assertTrue(pos.submitDirectOrder() is DirectOrderResult.Error)
-        pos.addUnit("coffee")
+        pos.addUnit(CartSelection("coffee"))
         val latest = CompletableDeferred<DiscountPreviewResponse>()
         preview = { latest.await() }
         val second = launch(start = CoroutineStart.UNDISPATCHED) { pos.applyDiscount() }

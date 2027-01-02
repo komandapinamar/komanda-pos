@@ -99,8 +99,12 @@ interface KomandaApi {
 
     @GET("/api/v1/tenants/{tenantId}/catalog/items")
     suspend fun listItems(
-        @Path("tenantId") tenantId: String
+        @Path("tenantId") tenantId: String,
+        @Query("include") include: String? = null
     ): Response<CatalogResponse<CatalogItemDto>>
+
+    @GET("/api/v1/storefronts/{tenantSlug}/catalog")
+    suspend fun storefrontCatalog(@Path("tenantSlug") tenantSlug: String): Response<StorefrontCatalogDto>
 
     @Headers("Content-Type: application/merge-patch+json")
     @PATCH("/api/v1/tenants/{tenantId}/catalog/items/{itemId}")
